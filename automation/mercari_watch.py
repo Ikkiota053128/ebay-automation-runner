@@ -3,6 +3,9 @@
 - 出品中で仕入元が jp.mercari.com/item/ の品を、最後に仕入元を確認した日時が古い順に、1回 時刻表 メルカリの見回り → 1回の上限_件（はじめ30）まで見る。
 - 品と品の間は 20〜35秒 あける（人の速さ）。ロボットの確認・アクセス制限の画面が出たら、その場でやめる。
 - 「売り切れました」「削除されています」「見つかりません」→ ない／「購入手続きへ」→ ある／どちらも無い → 読めない（答えを書かない）。
+- 11/29 07:32 オーナー「案1と2をやって」：①見回りを3本に分けて同時に動かす（環境の SHARD="k/n"・SKU で n 組に分け、k 組だけ見る）
+  ②見る間隔を売れやすさで変える：eBay のウォッチ1以上か安い品（$200 未満）は 売れやすい品の間隔_時間（2時間）、ウォッチ0の品は 静かな品の間隔_時間（6時間）、
+  出品から30日を超えた品も 静かな品の間隔_時間。ウォッチ数は GetMyeBaySelling（eBay の API・6時間使い回す・data/判定/ウォッチ数.json）。
 - 答えは data/答え/（日時）_仕入元を見た_（SKU）.json（在庫の監視が取り込む・オーナーの人の答えと同じ形）。結果は data/判定/メルカリの見回り.json"""
 import json, os, random, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +26,38 @@ import datetime as _dt
 qp = os.path.join(ROOT, "data", "判定", "売れたらすぐ見る.json")
 sold_q = load_json(qp, {"待ち": []}).get("待ち", [])
 sold_rows = [r for r in led if r["SKU"] in sold_q and SITE_RX.search(r.get("仕入元URL") or "")]
+def watch_counts():
+    """出品中の品のウォッチ数（eBay の GetMyeBaySelling）。6時間使い回す"""
+    wp = os.path.join(ROOT, "data", "判定", "ウォッチ数.json")
+    w = load_json(wp, {})
+    if w.get("t", 0) > time.time() - 6 * 3600:
+        return w.get("数", {})
+    res = {}
+    try:
+        from common import Ebay
+        eb = Ebay()
+        for page in range(1, 11):
+            x = eb.trading("GetMyeBaySelling", "<ActiveList><Include>true</Include><Pagination><EntriesPerPage>200</EntriesPerPage><PageNumber>%d</PageNumber></Pagination></ActiveList>" % page)
+            al = x.split("<ActiveList>", 1)[-1].split("</ActiveList>", 1)[0]
+            items = re.findall(r"<Item>(.*?)</Item>", al, re.S)
+            for it in items:
+                iid = re.search(r"<ItemID>(\d+)</ItemID>", it)
+                wc = re.search(r"<WatchCount>(\d+)</WatchCount>", it)
+                if iid:
+                    res[iid.group(1)] = int(wc.group(1)) if wc else 0
+            tp = re.search(r"<TotalNumberOfPages>(\d+)</TotalNumberOfPages>", al)
+            if not tp or page >= int(tp.group(1)):
+                break
+    except Exception as e:
+        print("ウォッチ数が読めない（今までの間隔で見る）", str(e)[:150])
+        return w.get("数", {})
+    save_json(wp, {"t": time.time(), "時刻": jst(), "数": res})
+    return res
+
+
+WC = watch_counts() if tt.get("ウォッチ数で間隔を変える", True) else {}
+
+
 def due(r):
     last = r.get("最後に仕入元を確認した日時") or ""
     try:
@@ -33,16 +68,22 @@ def due(r):
         except Exception:
             return 1e9
     age_h = (_dt.datetime.utcnow() + _dt.timedelta(hours=9) - t).total_seconds() / 3600
-    iv = float(tt.get("ふつうの間隔_時間", 8))
-    if (num(r.get("売値(ドル)")) or 0) < float(tt.get("安い品の線_ドル", 200)):
-        iv = float(tt.get("安い品の間隔_時間", 4))
+    hot = WC.get(str(r.get("eBayの出品ID")), 0) >= 1 or (num(r.get("売値(ドル)")) or 0) < float(tt.get("安い品の線_ドル", 200))
+    iv = float(tt.get("売れやすい品の間隔_時間", 2)) if hot else float(tt.get("静かな品の間隔_時間", 6))
+    if not WC and not hot:
+        iv = float(tt.get("ふつうの間隔_時間", 2))   # ウォッチ数が読めないときは今までどおり
     try:
-        if (_dt.date.today() - _dt.date.fromisoformat((r.get("出品日") or "")[:10].replace("/", "-"))).days > 30:
-            iv = float(tt.get("古い品の間隔_時間", 24))
+        if not WC.get(str(r.get("eBayの出品ID")), 0) and (_dt.date.today() - _dt.date.fromisoformat((r.get("出品日") or "")[:10].replace("/", "-"))).days > 30:
+            iv = float(tt.get("静かな品の間隔_時間", 6))
     except Exception:
         pass
     return age_h / iv   # 1 以上なら見る時期
-live = [r for r in led if r.get("状態") == "出品中" and SITE_RX.search(r.get("仕入元URL") or "")]
+import hashlib
+SH = os.environ.get("SHARD", "0/1").split("/")
+SH_K, SH_N = int(SH[0]), max(1, int(SH[1]))
+mine = lambda sku: int(hashlib.md5(sku.encode()).hexdigest(), 16) % SH_N == SH_K
+sold_rows = [r for r in sold_rows if mine(r["SKU"])]
+live = [r for r in led if r.get("状態") == "出品中" and SITE_RX.search(r.get("仕入元URL") or "") and mine(r["SKU"])]
 live = sorted([r for r in live if due(r) >= 1], key=lambda r: -due(r))
 rows = (sold_rows + live)[:n_max]
 out = {"時刻": jst(), "ある": [], "ない": [], "読めない": [], "止めた": ""}
@@ -91,7 +132,8 @@ if rows:
             with open(os.path.join(ans_dir, "%s_仕入元を見た_%s.json" % (stamp, r["SKU"])), "w", encoding="utf-8") as f:
                 json.dump({"種類": "仕入元を見た", "SKU": r["SKU"], "結果": res, "見た日時": jst(), "見方": "GitHubのブラウザ"}, f, ensure_ascii=False)
         b.close()
-save_json(os.path.join(ROOT, "data", "判定", "メルカリの見回り.json"), out)
+out["組"] = "%d/%d" % (SH_K, SH_N)
+save_json(os.path.join(ROOT, "data", "判定", "メルカリの見回り%s.json" % ("" if SH_N == 1 else "_%d" % SH_K)), out)
 done_sold = {x["SKU"] for x in out.get("売れた品", [])}
 if done_sold:
     from common import save_json as _sj
@@ -101,7 +143,7 @@ if done_sold:
     acc = [x["SKU"] for x in out["売れた品"] if x["結果"] == "ない"]
     if acc:
         notify("【メルカリ・事故】売れたのに仕入れ先（メルカリ）が売り切れ：" + ", ".join(acc) + "\n→ ほかで仕入れるか、買い手に連絡してください")
-msg = "【メルカリの見回り】%s 見た %d品（ある %d・ない %d・読めない %d）" % (jst(), len(rows), len(out["ある"]), len(out["ない"]), len(out["読めない"]))
+msg = "【メルカリの見回り %d/%d】%s 見た %d品（ある %d・ない %d・読めない %d）" % (SH_K + 1, SH_N, jst(), len(rows), len(out["ある"]), len(out["ない"]), len(out["読めない"]))
 if out["ない"]:
     msg += "\n在庫なし（次の在庫の監視で eBay を0に）：" + ", ".join(out["ない"])
 if out["止めた"]:
