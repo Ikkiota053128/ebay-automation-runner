@@ -14,7 +14,10 @@ from common import ROOT, load_json, num
 from price_adjust import JUNK, is_acc, clean, norm
 
 RULE_OUT = re.compile(r"pokemon|pokémon|nintendo|switch|playstation|\bps[2-5]\b|game|anime|figure|sanrio|disney|gundam|"
-                      r"limited|collab|japan only|card|ポケモン|任天堂|限定|コラボ|フィギュア|ゲーム|プレステ|プレイステーション|ニンテンドー|スイッチ", re.I)
+                      r"limited|collab|japan only|card|ポケモン|任天堂|限定|コラボ|フィギュア|ゲーム|プレステ|プレイステーション|ニンテンドー|スイッチ|"
+                      # 11/29：球団・記念・アーティストのコラボ（例 G-SHOCK 阪神タイガース 2019）も決めごとA
+                      r"阪神|タイガース|巨人|ジャイアンツ|ホークス|カープ|ドラゴンズ|マリーンズ|ライオンズ|ファイターズ|イーグルス|バファローズ|スワローズ|ベイスターズ|"
+                      r"Jリーグ|記念モデル|周年|アニバーサリー|anniversary|tigers|giants|ヴィーダス|別注|ダブルネーム", re.I)
 # 付属品・部品（本体ではない）：「型番用」「バンド」「ベルト」など（店の商品名で多い）
 ACC_JA = re.compile(r"用(?![意途])|対応|互換|交換|替え|バンド|ベルト|ストラップ|ベゼル|風防|裏蓋|ケースのみ|ケース単品|箱のみ|空箱|保護フィルム|"
                     r"フィルム(?!カメラ)|カバー|充電器|充電ケーブル|ケーブル|アダプター|アダプタ|バッテリー|電池パック|リモコン|説明書のみ|"
