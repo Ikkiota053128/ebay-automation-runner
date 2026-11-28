@@ -102,6 +102,15 @@ if rows:
                 pg.goto(url, wait_until="domcontentloaded", timeout=45000)
                 pg.wait_for_timeout(8000)
                 txt = pg.inner_text("body")[:30000]
+                if "別の地域の商品を閲覧しています" in txt and "購入手続きへ" not in txt and not re.search(r"売り切れました|削除されています", txt):
+                    # 米国から見ると「国/地域を選択」の画面が重なることがある → 日本を選んで続ける（11/29 07:40）
+                    try:
+                        pg.get_by_text("日本", exact=True).first.click(timeout=5000)
+                        pg.get_by_text("続ける", exact=True).first.click(timeout=5000)
+                        pg.wait_for_timeout(6000)
+                        txt = pg.inner_text("body")[:30000]
+                    except Exception:
+                        pass
             except Exception as e:
                 out["読めない"].append({"SKU": r["SKU"], "理由": str(e)[:150]})
                 continue
@@ -116,7 +125,7 @@ if rows:
                 elif "購入に進む" in txt:
                     res = "ある"
                 else:
-                    out["読めない"].append({"SKU": r["SKU"], "理由": "ラクマ：印が無い"})
+                    out["読めない"].append({"SKU": r["SKU"], "理由": "ラクマ：印が無い：" + txt[:120].replace("\n", " ")})
                     continue
             elif re.search(r"売り切れました|削除されています|ページが見つかりません|見つかりませんでした", txt):
                 res = "ない"
