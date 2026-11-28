@@ -16,6 +16,10 @@ from flea_sweep import gas_get_models
 from model_grow import BIG, mkey, size_code
 from price_adjust import JUNK, BOOK, ACC
 import judge
+_src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "judge_list.py"), encoding="utf-8").read()
+exec(_src[_src.index("HEAVY = re.compile"):_src.index("DIGI = re.compile")])   # 大きい・重い品の見分けは判定と出品と同じ（11/28 10:44）
+PARTS = re.compile(r"替刃|替え刃|内刃|外刃|交換用|イヤーパッド|イヤーピース|marvel|マーベル|ディズニー|スター・?ウォーズ", re.I)
+MAX_USD = float((timetable("判定と出品") or {}).get("出さない売値の上限_ドル") or 1000)
 
 tt = timetable("仕入れ先から型番を足す") or {}
 CFG_P = os.path.join(ROOT, "data", "型番リスト", "仕入れ先から足す.json")
@@ -47,7 +51,7 @@ for x in seen:
     if judge.RULE_OUT.search(t):
         out["外した"]["決めごとA"] += 1
         continue
-    if JUNK.search(t) or BOOK.search(t) or BIG.search(t):
+    if JUNK.search(t) or BOOK.search(t) or BIG.search(t) or PARTS.search(t) or (HEAVY.search(t) and not LIGHT.search(t)):
         out["外した"]["付属品・ジャンク・本・大きい品"] += 1
         continue
     g = fs.guess_model(t)
@@ -98,7 +102,9 @@ for c in todo:
     row = {"maker": c["maker"].title() if c["maker"].isupper() and len(c["maker"]) > 4 else c["maker"], "model": c["model"], "n": len(body), "med": round(med, 2),
            "例": c["例"], "cond": "中古", "足した日時": jst(), "なぜ": "仕入れ先で見た（%s）・eBay 即決%d件・真ん中 $%.0f" % ("・".join("%s%d" % kv for kv in c["仕入れ先"].most_common()), len(body), med),
            "仕入れ値の真ん中_円": int(statistics.median(c["値段_円"]))}
-    if len(body) >= min_n and med >= min_med:
+    if med > MAX_USD:
+        out["足さない"].append({"型番": "%s %s" % (c["maker"], c["model"]), "理由": "真ん中 $%.0f が出さない値段の上限 $%.0f を超える" % (med, MAX_USD)})
+    elif len(body) >= min_n and med >= min_med:
         if len(out["足す"]) < cap:
             out["足す"].append(row)
     else:
