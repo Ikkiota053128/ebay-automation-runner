@@ -36,7 +36,7 @@ BRAND_JA = {"カシオ": "Casio", "ソニー": "Sony", "シチズン": "Citizen"
             "グランドセイコー": "Grand Seiko", "オリエント": "Orient", "ハミルトン": "Hamilton", "ティソ": "Tissot", "ゼンハイザー": "Sennheiser",
             "トキナー": "Tokina", "ニッシン": "Nissin", "ジーショック": "Casio", "ルミックス": "Panasonic", "エプソン": "Epson"}
 KEEP_CAPS = {"BOSS", "MXR", "TEAC", "AKAI", "JVC", "TDK", "SMC", "EHX"}
-NO_GAS = ("ラクマ", "Amazon")   # 11/24 09:45 オーナー「絶対Amazon，楽天ラクマ全ての工程GAS使わないで！」
+NO_GAS = ("ラクマ", "Amazon", "メルカリ")   # 11/24 09:45 オーナー「絶対Amazon，楽天ラクマ全ての工程GAS使わないで！」
 COND_DESC = "Used. NOT TESTED - we have not tested this item and its function is not confirmed. Please judge from the photos."
 
 
@@ -407,7 +407,7 @@ def next_sku(c, n):
     d = load_json(p, {"n": 0})
     d["n"] = int(d["n"]) + 1
     save_json(p, d)
-    code = {"楽天": "RK", "Yahoo!": "YS", "イシバシ楽器": "IS", "カメラの八百富": "YT", "フジヤカメラ": "FJ", "トレファク": "TF", "ハードオフ": "HO", "メルカリ（人）": "MR", "Amazon（人）": "AZ", "Yahoo!フリマ": "YF", "ヤフオク": "YA", "ラクマ": "RM", "Amazon": "AZ"}.get(c["src"], "ST")
+    code = {"楽天": "RK", "Yahoo!": "YS", "イシバシ楽器": "IS", "カメラの八百富": "YT", "フジヤカメラ": "FJ", "トレファク": "TF", "ハードオフ": "HO", "メルカリ（人）": "MR", "Amazon（人）": "AZ", "Yahoo!フリマ": "YF", "ヤフオク": "YA", "ラクマ": "RM", "Amazon": "AZ", "メルカリ": "MC"}.get(c["src"], "ST")
     return "G%s-%06d" % (code, d["n"])
 
 
@@ -511,6 +511,7 @@ def main():
         load_json(os.path.join(ROOT, "data", "人の候補", "送る待ち.json"), []) + \
         load_json(os.path.join(ROOT, "data", "フリマ新着", "リスト外の候補.json"), []) + \
         load_json(os.path.join(ROOT, "data", "ラクマ", "送る待ち.json"), []) + \
+        load_json(os.path.join(ROOT, "data", "メルカリ", "送る待ち.json"), []) + \
         load_json(os.path.join(ROOT, "data", "Amazon", "送る待ち.json"), [])   # 11/24 09:34 オーナー「Amazonも定期タスクで探して」：パソコンの定期タスクが集めた品   # 11/19 10:32 オーナー「1と使い回し3日」：型番リストに無いフリマの品   # メルカリ：人が集めた候補（教科書 第18章。プログラムはメルカリを開かない）
     # メルカリ（メール・ブラウザで集めた品）は、オーナーがGOを出した品だけ出品する（11/18 21:45 オーナー「メルカリはこれをやって」）
     import glob as _glob
@@ -773,7 +774,7 @@ def main():
             r["結論"], r["理由"] = "見送り", "GitHub で出せない（GASは使わない：Amazon・ラクマ）／" + str(r.get("理由") or "")
             done[r["id"]] = {"t": now().timestamp(), "結論": "見送り"}
     # 店のサイトの地引網の品で「GASへ」になったものは、ここから GAS に送る（店の地引網の品は、店の地引網が送る）
-    to_gas = [c for c in todo if c.get("src") not in ("楽天", "Yahoo!", "ラクマ", "Amazon") and not str(c.get("id", "")).startswith("人:") and any(r.get("id") == c["id"] and r["結論"] == "GASへ" for r in res)]
+    to_gas = [c for c in todo if c.get("src") not in ("楽天", "Yahoo!", "ラクマ", "Amazon", "メルカリ") and not str(c.get("id", "")).startswith("人:") and any(r.get("id") == c["id"] and r["結論"] == "GASへ" for r in res)]
     if live and to_gas:
         try:
             from flea_sweep import gas_post
