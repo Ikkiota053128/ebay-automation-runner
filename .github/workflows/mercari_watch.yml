@@ -5,7 +5,7 @@ name: メルカリの見回り
 on:
   workflow_dispatch:
   schedule:
-    - cron: "27 */2 * * *"   # 2時間おき（日本時間 9:27・11:27・…・7:27）
+    - cron: "27 * * * *"   # 1時間おき（11/29 06:59 オーナー「在庫の見回りはできるだけ多めにして」）
 permissions:
   contents: read
 concurrency:
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
