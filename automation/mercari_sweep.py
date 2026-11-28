@@ -11,6 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, jst, load_json, save_json, read_ledger, timetable, notify
 from flea_sweep import load_models
 from shop_sweep import keep
+from common import settings
+FX = float((settings().get("値付けの式_第5章") or {}).get("為替_円per米ドル") or 150)
 
 tt = timetable("メルカリの地引網") or {}
 if tt.get("実行") is False:
@@ -59,15 +61,19 @@ with sync_playwright() as p:
                 out["止めた"] = "ロボットの確認・アクセス制限（検索）"
                 break
             cards = pg.eval_on_selector_all('a[href*="/item/m"]', """els => els.map(e => {
-                const l = e.querySelector('[aria-label]');
-                return {href: e.href, name: (l && l.getAttribute('aria-label')) || '', text: e.innerText || ''};
+                const n = e.querySelector('[data-testid="thumbnail-item-name"]');
+                const p = e.querySelector('[data-testid="item-tile-price"]');
+                const img = e.querySelector('img');
+                return {href: e.href, name: (n && n.innerText) || (img && img.alt) || '', price: (p && p.innerText) || '', text: e.innerText || ''};
             })""")
-            for c in cards:   # aria-label は「商品名の画像 ¥12,345」の形が多い
-                nm = re.sub(r"の(サムネイル|画像).*$", "", c.get("name") or "").strip()
-                pr = re.search(r"([\d,]{3,})\s*円|¥\s?([\d,]+)", (c.get("name") or "") + " " + (c.get("text") or ""))
-                c["name"] = nm
-                c["text"] = "¥" + ((pr.group(1) or pr.group(2)) if pr else "")
-                if re.search(r"売り切れ|SOLD", (c.get("name") or "") + (c.get("text") or "")):
+            for c in cards:   # GitHub は米国から見るので、一覧の値段は US$ のことが多い → 為替で円の目安にする（正しい円は商品ページで読む）
+                pt = (c.get("price") or "").replace("\n", " ")
+                yen = re.search(r"[¥￥]\s?([\d,]+)", pt)
+                usd = re.search(r"US\$\s?([\d,.]+)", pt)
+                v = int(yen.group(1).replace(",", "")) if yen else (int(float(usd.group(1).replace(",", "")) * FX) if usd else 0)
+                c["name"] = re.sub(r"のサムネイル$", "", (c.get("name") or "").strip())
+                c["text"] = ("¥%d" % v) if v else ""
+                if re.search(r"売り切れ|SOLD", c.get("text_all", "") + (c.get("text") or "")):
                     c["text"] += " SOLD OUT"
             out.setdefault("件数", {})[kw] = len(cards)
             if not out.get("見本"):
@@ -119,6 +125,12 @@ with sync_playwright() as p:
         mid = re.search(r"/item/(m\d+)", it["url"])
         if not mid:
             continue
+        jp = re.search(r'product:price:amount"\s+content="(\d+)"', html) or re.search(r'content="(\d+)"\s+name="product:price:amount"', html)
+        if not jp:
+            continue   # 円の値段が読めない品は出さない
+        it["price"] = int(jp.group(1))
+        if keep(it, m) or it["price"] < int(tt.get("仕入れの下限_円", 3000)):
+            continue   # 正しい円で、もう一度店の地引網と同じ決まりで見る
         photos = []
         for u in re.findall(r"https://static\.mercdn\.net/item/detail/orig/photos/%s_\d+\.jpg" % mid.group(1), html):
             if u not in photos:
