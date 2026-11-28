@@ -18,7 +18,7 @@ from price_adjust import JUNK, BOOK, ACC
 import judge
 _src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "judge_list.py"), encoding="utf-8").read()
 exec(_src[_src.index("HEAVY = re.compile"):_src.index("DIGI = re.compile")])   # 大きい・重い品の見分けは判定と出品と同じ（11/28 10:44）
-PARTS = re.compile(r"替刃|替え刃|内刃|外刃|交換用|イヤーパッド|イヤーピース|marvel|マーベル|ディズニー|スター・?ウォーズ", re.I)
+PARTS = re.compile(r"ディスプレイオーディオ|カーナビ|DURA-?ACE|デュラエース|ULTEGRA|アルテグラ|ディレイラー|キャリパー|替刃|替え刃|内刃|外刃|交換用|イヤーパッド|イヤーピース|marvel|マーベル|ディズニー|スター・?ウォーズ", re.I)
 MAX_USD = float((timetable("判定と出品") or {}).get("出さない売値の上限_ドル") or 1000)
 
 tt = timetable("仕入れ先から型番を足す") or {}
@@ -59,6 +59,9 @@ for x in seen:
         out["外した"]["型番が読めない"] += 1
         continue
     mk, md = g
+    if (mk.upper() == "SHIMANO" and re.match(r"(BR|RD|FD|ST|FC|CS|WH|SL|PD|BL|SM)-", md.upper())) or (mk.upper() == "PANASONIC" and re.match(r"ES\d{4}$", md.upper())):
+        out["外した"]["自転車の部品・シェーバーの替刃"] += 1   # 型番の形で分かる部品
+        continue
     if judge.is_acc_ja(t, md):
         out["外した"]["付属品・ジャンク・本・大きい品"] += 1
         continue
