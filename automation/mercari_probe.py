@@ -9,5 +9,10 @@ with sync_playwright() as p:
     pg.wait_for_timeout(10000)
     a = pg.eval_on_selector_all('a[href*="/item/m"]', "els => els.slice(0,3).map(e => e.outerHTML.slice(0,3000))")
     t = pg.eval_on_selector_all('a[href*="/item/m"]', "els => els.slice(0,3).map(e => e.innerText)")
-    save_json(os.path.join(ROOT, "data", "メルカリ", "形の調べ.json"), {"a": a, "text": t})
+    import re
+    pg.goto("https://jp.mercari.com/item/m17184922042", wait_until="domcontentloaded", timeout=45000)
+    pg.wait_for_timeout(10000)
+    html = pg.content(); body = pg.inner_text("body")
+    hits = [html[max(0, m.start()-150):m.end()+150] for m in re.finditer(r"(¥|円|JPY|\"price\"|itemprop=\"price\"|product:price)", html)][:15]
+    save_json(os.path.join(ROOT, "data", "メルカリ", "形の調べ.json"), {"a": a, "text": t, "item_hits": hits, "body": body[:2500]})
     print(len(a))
