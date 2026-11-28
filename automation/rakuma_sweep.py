@@ -44,6 +44,8 @@ def blocked(txt):
 
 
 picked = []
+SEEN = []
+SRC_NAME = "ラクマ"
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_page(locale="ja-JP", user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
@@ -87,7 +89,10 @@ with sync_playwright() as p:
                 continue
             out["一覧の品"] += 1
             it = {"title": title[:200], "price": int(pm.group(1).replace(",", "")), "url": href}
-            if keep(it, m) or it["price"] < int(tt.get("仕入れの下限_円", 3000)):
+            why = keep(it, m)
+            if why == "型番が商品名に無い" and it["price"] >= int(tt.get("仕入れの下限_円", 3000)):
+                SEEN.append({"title": it["title"], "price": it["price"], "url": it["url"], "src": SRC_NAME, "t": time.time()})   # 教科書 第3章①：仕入れ先にあってリストに無い型番の種
+            if why or it["price"] < int(tt.get("仕入れの下限_円", 3000)):
                 continue
             if sum(1 for _, mm in picked if mm["model"] == m["model"]) >= int(tt.get("1型番に選ぶ上限_件", 2)):
                 continue   # 同じ型番ばかり選ばない（11/24 15:05）
@@ -134,6 +139,10 @@ with sync_playwright() as p:
     b.close()
 st["見た"] = dict(list(st["見た"].items())[-5000:])
 save_json(SP, st)
+_sp = os.path.join(ROOT, "data", "型番リスト", "仕入れ先で見た品.json")   # 11/29 08:46 オーナー「教科書どおり仕入れ先から足して」
+_old = [x for x in load_json(_sp, []) if time.time() - x.get("t", 0) < 14 * 86400]
+_urls = {x["url"] for x in _old}
+save_json(_sp, (_old + [x for x in SEEN if x["url"] not in _urls])[-4000:])
 save_json(QP, sorted(q.values(), key=lambda c: -c["t"])[: int(tt.get("送る待ちの上限_件", 600))])
 save_json(os.path.join(ROOT, "data", "ラクマ", "最後.json"), out)
 msg = "【ラクマの地引網】%s 検索 %d回・一覧 %d品・送る待ちに %d品（待ち合計 %d）" % (jst(), out["検索"], out["一覧の品"], len(out["選んだ"]), len(q))
