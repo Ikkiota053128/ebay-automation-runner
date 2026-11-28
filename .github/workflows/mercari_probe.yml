@@ -1,13 +1,13 @@
-# オファーと出品の値段を合わせる（手で動かす）
+# メルカリの地引網（GitHub の中のブラウザ・3時間おき）
 # 公開リポジトリ：プログラムだけ。台帳・記録・設定は非公開のデータ置き場（ebay-automation）を読み書きする。
 # 公開のログには件数も品名も出さない（中身は data/ログ/ に保存して、データ置き場へ）
-name: メルカリの試し
+name: メルカリの形の調べ
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: read-only-checks
+  group: mercari-probe
   cancel-in-progress: false
 jobs:
   run:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 出品中のタイトルの直し
+      - name: メルカリの形の調べ
         env:
           LEDGER_ROOT: ${{ github.workspace }}/data_repo
           LEDGER_JOURNAL: ${{ runner.temp }}/ledger_journal.json
@@ -40,6 +40,7 @@ jobs:
         run: |
           mkdir -p data_repo/data/ログ
           rc=0
+          pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null 2>&1
           python3 automation/mercari_probe.py > "data_repo/data/ログ/mercari_probe.log" 2>&1 || rc=$?
           echo "終わり（コード $rc）。中身はデータ置き場の data/ログ/mercari_probe.log"
           exit $rc
