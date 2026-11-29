@@ -158,6 +158,9 @@ def same_seller(ph, html, c):
 
 # 日本らしい品の目印（11/28 オーナー）：国内向けの品・日本製・国内モデルの型番（セイコー SB…/SA…、カシオ・シチズンの …J/…JF/…JR など）
 # 11/28 10:44 オーナー「デカ重そうな商品出品やめて」：カーオーディオ・アンプ・スピーカー・据え置きの CD/レコード/デッキ・コンポ・大きい鍵盤
+# 自転車の部品（シマノはリールのメーカーとして型番リストにあるので、型番の形と言葉で外す。11/29 18:05 オーナー「なぜ出品した？」）
+BIKE = re.compile(r"自転車|ロードバイク|クロスバイク|MTB|マウンテンバイク|カセットスプロケット|スプロケット|ディレイラー|ディレーラー|クランク|チェーンリング|ブレーキ|シフター|STIレバー|ハブ|ホイール|ボトムブラケット|ペダル|デュラエース|DURA-?ACE|アルテグラ|ULTEGRA|ティアグラ|TIAGRA|クラリス|CLARIS|DEORE|デオーレ", re.I)
+BIKE_MODEL = re.compile(r"(BR|RD|FD|ST|FC|CS|WH|SL|PD|BL|SM|HB|FH|CN|BB|SG|MT)-?[A-Z]{0,2}\d", re.I)
 HEAVY = re.compile(r"カーオーディオ|カーナビ|カーステ|カーアンプ|パワーアンプ|プリメイン|アンプ|スピーカー|サブウーファー|ウーファー|ウーハー|レコードプレーヤー|ターンテーブル|"
                    r"カセットデッキ|デッキ|コンポ|レシーバー|チューナー|CDプレーヤー|CDプレイヤー|DVDプレーヤー|ブルーレイ|シンセサイザー|キーボード|電子ピアノ|ミキサー|"
                    r"1DIN|2DIN|１DIN|２DIN|car audio|amplifier|subwoofer|speakers?\b|turntable|receiver|cassette deck|synthesizer|keyboard", re.I)
@@ -595,6 +598,8 @@ def main():
             r.update(結論="見送り", 理由="店の規約で使わない店（転売の購入を断る・転載の禁止）")
         elif judge.RULE_OUT.search(judge.plain(c["title"])) or judge.RULE_OUT.search(c["型番"]):
             r.update(結論="見送り", 理由="キャラクター・ゲーム・限定品（決めごとA）")
+        elif BIKE.search(c["title"] or "") or (re.search(r"シマノ|shimano", c["title"] or "", re.I) and BIKE_MODEL.match(c["型番"] or "")):
+            r.update(結論="見送り", 理由="自転車の部品（11/23 19:07・11/28 11:44 の決めごと。店に合わない）")
         elif tt.get("大きい重い品を出さない", True) and HEAVY.search(c["title"] or "") and not LIGHT.search(c["title"] or ""):
             r.update(結論="見送り", 理由="大きい・重い品（11/28 10:44 オーナー「デカ重そうな商品出品やめて」）")
         elif ip_bad(c["title"]):
