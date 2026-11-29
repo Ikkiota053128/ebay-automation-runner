@@ -75,18 +75,20 @@ def summarize(orders, start, end):
     return s
 
 
-orders = orders_since(m0)
+orders = orders_since(min(m0, today - dt.timedelta(days=56)))
 this_m = summarize(orders, m1, today + dt.timedelta(days=1))
 same_days_last = summarize(orders, m0, m0 + (today - m1) + dt.timedelta(days=1))   # 先月の同じ日まで
 last_m = summarize(orders, m0, m1)
 y = today - dt.timedelta(days=1)
 yday = summarize(orders, y, today)
+out["直近28日"] = summarize(orders, today - dt.timedelta(days=28), today)   # 教科書 第12章の診断（4週と4週を比べる）
+out["その前の28日"] = summarize(orders, today - dt.timedelta(days=56), today - dt.timedelta(days=28))
 out.update({"今月": this_m, "先月の同じ日まで": same_days_last, "先月": last_m, "昨日": yday})
 
 # 露出・成約率（Analytics の日ごとの数）
 traffic = {}
 try:
-    rng = "[%s..%s]" % ((today - dt.timedelta(days=15)).strftime("%Y%m%d"), (today - dt.timedelta(days=1)).strftime("%Y%m%d"))
+    rng = "[%s..%s]" % ((today - dt.timedelta(days=57)).strftime("%Y%m%d"), (today - dt.timedelta(days=1)).strftime("%Y%m%d"))
     q = urllib.parse.urlencode({"dimension": "DAY", "filter": "marketplace_ids:{EBAY_US},date_range:%s" % rng,
                                 "metric": "LISTING_IMPRESSION_TOTAL,LISTING_VIEWS_TOTAL,TRANSACTION"})
     _, j = eb.call("GET", "/sell/analytics/v1/traffic_report?" + q, headers={"X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
@@ -107,6 +109,8 @@ def wk(a, b):
 
 
 out["直近7日"], out["その前の7日"] = wk(1, 8), wk(8, 15)
+out["露出_直近28日"], out["露出_その前の28日"] = wk(1, 29), wk(29, 57)
+out["露出_週ごと"] = [wk(1 + 7 * i, 8 + 7 * i) for i in range(8)][::-1]
 live = [r for r in led.values() if r.get("状態") == "出品中"]
 out["出品中"] = len(live)
 out["在庫ゼロ"] = sum(1 for r in led.values() if r.get("状態") == "在庫ゼロ")
