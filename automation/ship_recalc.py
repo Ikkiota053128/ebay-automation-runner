@@ -44,6 +44,7 @@ for r in rows:
     cd = it.get("conditionDescription") or ""
     inc = " ".join(re.findall(r"Included:\s*([^.]*)\.", cd)) + " " + " ".join(re.findall(r"\bw/ ([A-Za-z ,&]+?)(?= From| Used| New| Near| Excellent| Good| Fair| Tested|$)", title))
     inc = re.sub(r"\b(no|without|not included)\b[^,;]*", "", inc, flags=re.I)
+    inc += " " + str((cfg.get("手で足す") or {}).get(sku, ""))   # 写真でしか分からない付属品（オーナーが見て決めた品）
     if not inc.strip():
         continue
     w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], inc, rules=EN)
