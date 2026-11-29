@@ -7,6 +7,7 @@
 - 在庫の見回りは mercari_watch（ラクマも見る）。"""
 import json, os, random, re, sys, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from page_desc import item_desc
 from common import ROOT, jst, load_json, save_json, read_ledger, timetable, notify
 from flea_sweep import load_models
 from shop_sweep import keep
@@ -33,6 +34,7 @@ now_t = time.time()
 q = {k: v for k, v in q.items() if now_t - v.get("t", 0) < 3 * 86400}   # 3日で捨てる
 
 from playwright.sync_api import sync_playwright
+
 
 
 def wait():
@@ -134,7 +136,7 @@ with sync_playwright() as p:
         cid = "rm:" + it["url"].rsplit("/", 1)[-1]
         q[cid] = {"id": cid, "title": name or it["title"], "price": it["price"], "url": it["url"], "photos": photos[:24],
                   "dom": 0 if "送料込" in t else int(tt.get("送料別の国内送料_円", 1000)), "型番": m["model"], "メーカー": m["maker"],
-                  "src": "ラクマ", "cap": int(m.get("cap") or 0), "ratio": 1.0, "t": time.time()}
+                  "説明": item_desc(pg, t, html), "src": "ラクマ", "cap": int(m.get("cap") or 0), "ratio": 1.0, "t": time.time()}
         out["選んだ"].append({"型番": m["model"], "値段": it["price"], "URL": it["url"]})
     b.close()
 st["見た"] = dict(list(st["見た"].items())[-5000:])

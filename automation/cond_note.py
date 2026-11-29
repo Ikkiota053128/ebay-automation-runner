@@ -57,6 +57,8 @@ def working_ok(t):
 def source_text(c, timeout_ok=True):
     """仕入れ先の説明文（無ければ ""）。失敗しても出品は止めない"""
     url = str(c.get("url", ""))
+    if len(str(c.get("説明") or "")) >= 5:   # 地引網が商品ページで読んだ説明文（メルカリ・ラクマ）
+        return str(c["説明"])[:12000]
     try:
         if re.search(r"mercari|amazon\.", url) or str(c.get("id", "")).startswith("人:"):
             return ""

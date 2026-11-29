@@ -16,6 +16,14 @@ EN = {
     "付属品": {"言葉": r"\b(charger|battery|batteries|cable|cord|adapter|strap|remote|tripod|hood|filter|memory card|ear ?pieces?)\b",
              "1つごとg": 100, "2つ以上で足すcm": 3},
 }
+# 11/30 07:43 オーナー「全てやって！」：仕入れ先の説明文（日本語）も読む。日本語と英語の言葉を合わせた決まりで数える
+JP = judge.ACC_PACK_DEFAULT
+BOTH = {k: dict(EN[k], 言葉="(?:%s)|(?:%s)" % (JP[k]["言葉"], EN[k]["言葉"])) for k in EN}
+BOTH["まとめて"] = JP["まとめて"]
+import glob, cond_note
+DESC = {}
+for f in glob.glob(os.path.join(ROOT, "data", "判定", "仕入れ先の説明_*.json")):
+    DESC.update(load_json(f, {}))
 P = os.path.join(ROOT, "data", "判定", "付属品の送料_直し.json")
 cfg = load_json(P, {"本番": False})
 live = bool(cfg.get("本番"))
@@ -45,9 +53,13 @@ for r in rows:
     inc = " ".join(re.findall(r"Included:\s*([^.]*)\.", cd)) + " " + " ".join(re.findall(r"\bw/ ([A-Za-z ,&]+?)(?= From| Used| New| Near| Excellent| Good| Fair| Tested|$)", title))
     inc = re.sub(r"\b(no|without|not included)\b[^,;]*", "", inc, flags=re.I)
     inc += " " + str((cfg.get("手で足す") or {}).get(sku, ""))   # 写真でしか分からない付属品（オーナーが見て決めた品）
+    src = (DESC.get(sku) or {}).get("説明") or ""
+    if not src and cfg.get("説明も読む", True) and not re.search(r"mercari|fril\.jp|amazon\.", r.get("仕入元URL") or ""):
+        src = cond_note.source_text({"url": r.get("仕入元URL") or ""})
+    inc = inc + " " + src
     if not inc.strip():
         continue
-    w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], inc, rules=EN)
+    w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], inc, rules=BOTH)
     if not got:
         continue
     out["付属品あり"] += 1
@@ -57,7 +69,7 @@ for r in rows:
         continue
     r2 = dict(r, **{"出品時の海外送料(円)": str(new)})
     fp_old, fp_new = floor_price(r, scfg), floor_price(r2, scfg)
-    plan = {"SKU": sku, "タイトル": title[:70], "付属品": got, "送料_前": old, "送料_後": new, "売値": r.get("売値(ドル)"),
+    plan = {"SKU": sku, "タイトル": title[:70], "付属品": got, "根拠": inc[:300].replace("\n", " "), "送料_前": old, "送料_後": new, "売値": r.get("売値(ドル)"),
             "最低利益の値段_前": fp_old, "最低利益の値段_後": fp_new, "値上げが要る": bool(fp_new and float(r.get("売値(ドル)") or 0) < fp_new)}
     out["送料が上がる"].append(plan)
     if live:

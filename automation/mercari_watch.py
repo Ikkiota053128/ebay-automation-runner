@@ -87,6 +87,8 @@ live = [r for r in led if r.get("状態") == "出品中" and SITE_RX.search(r.ge
 live = sorted([r for r in live if due(r) >= 1], key=lambda r: -due(r))
 rows = (sold_rows + live)[:n_max]
 out = {"時刻": jst(), "ある": [], "ない": [], "読めない": [], "止めた": ""}
+desc_p = os.path.join(ROOT, "data", "判定", "仕入れ先の説明_%d.json" % SH_K)
+descs = load_json(desc_p, {})
 if rows:
     from playwright.sync_api import sync_playwright
     ans_dir = os.path.join(ROOT, "data", "答え")
@@ -135,6 +137,14 @@ if rows:
                 out["読めない"].append({"SKU": r["SKU"], "理由": "印が無い：" + txt[:80].replace("\n", " ")})
                 continue
             out[res].append(r["SKU"])
+            if res == "ある" and r["SKU"] not in descs:   # 11/30 07:43 オーナー「全てやって！」：付属品を送料に入れるため、説明文を残す（1品1回）
+                try:
+                    from page_desc import item_desc
+                    d_ = item_desc(pg, txt, pg.content())
+                    if d_:
+                        descs[r["SKU"]] = {"説明": d_[:6000], "時刻": jst()}
+                except Exception:
+                    pass
             if r["SKU"] in sold_q:
                 out.setdefault("売れた品", []).append({"SKU": r["SKU"], "結果": res})
             stamp = now().strftime("%Y%m%d_%H%M%S")
@@ -142,6 +152,7 @@ if rows:
                 json.dump({"種類": "仕入元を見た", "SKU": r["SKU"], "結果": res, "見た日時": jst(), "見方": "GitHubのブラウザ"}, f, ensure_ascii=False)
         b.close()
 out["組"] = "%d/%d" % (SH_K, SH_N)
+save_json(desc_p, descs)
 save_json(os.path.join(ROOT, "data", "判定", "メルカリの見回り%s.json" % ("" if SH_N == 1 else "_%d" % SH_K)), out)
 done_sold = {x["SKU"] for x in out.get("売れた品", [])}
 if done_sold:

@@ -679,7 +679,7 @@ def main():
                 elif kind.get("新しい") and new_cat.get(cat, 0) >= int(tt.get("新しいカテゴリのカナリア_件", 2)):
                     r.update(結論="GO（後回し）", 理由="新しいカテゴリのカナリア（%s）はオーナーが見てから" % kind["名前"])
                 else:
-                    _w, _bx, _acc = judge.acc_pack(kind["重さ_g"], kind["箱"], c["title"])   # 11/30 07:19 オーナー「付属品を送料込みで」
+                    _w, _bx, _acc = judge.acc_pack(kind["重さ_g"], kind["箱"], c["title"] + " " + str(c.get("説明") or ""))   # 11/30 07:19 オーナー「付属品を送料込みで」
                     ship = judge.ship_fedex(_w, _bx, st["FedEx"])
                     d = {"cost": c["price"], "dom": c.get("dom", 2000), "ship": ship, "fee": kind.get("手数料率", 0.1742),
                          "duty": kind.get("関税率", 0.15), "fixed": 0, "fx": 152}
