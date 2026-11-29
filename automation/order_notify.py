@@ -7,7 +7,7 @@
 - 始めた日時より前の注文は一斉に知らせない。ただし始める前から「支払い済み・まだ発送していない」注文は、1回だけ一覧（SKUだけ）で知らせる。
 - 見張り：朝の報告が「導入済み」なら、その実行記録が26時間より古いときに知らせる。
 """
-import datetime as dt, hashlib, os, sys
+import datetime as dt, hashlib, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ROOT, Ebay, EbayError, err_text, now, jst, timetable, notify, notify_once_a_day, read_ledger, save_ledger, hand_links,
                     write_run, mark_started, load_json, save_json, num)
@@ -56,6 +56,18 @@ def take_answers(led):
                 w.writerow([jst()[:10], "仕入れ", (r.get("タイトル") or "")[:80], 1, a.get("仕入値") or r.get("仕入値(円)", ""),
                             a.get("仕入先") or "", r.get("仕入元URL", ""), sku])
             notes.append("古物台帳に記帳 %s" % sku)
+        elif kind == "実際の送料" and r and num(a.get("円")):
+            # 11/30 07:43 オーナー「全てやって！」：発送した実際の送料を記録し、種類の箱と重さを直すのに使う（ship_learn.py）
+            fp = os.path.join(ROOT, "data", "経理", "実際の送料.csv")
+            os.makedirs(os.path.dirname(fp), exist_ok=True)
+            new = not os.path.exists(fp)
+            with open(fp, "a", encoding="utf-8", newline="") as fh:
+                w = csv.writer(fh)
+                if new:
+                    w.writerow(["日", "SKU", "種類", "見積の送料(円)", "実際の送料(円)", "箱", "重さ_g"])
+                kn = re.search(r"判定と出品（[^）]*?（?([^・（）]+)・", r.get("メモ") or "") or re.search(r"判定（([^）・]+)", r.get("メモ") or "")
+                w.writerow([jst()[:10], sku, kn.group(1) if kn else "", r.get("出品時の海外送料(円)", ""), int(num(a.get("円"))), a.get("箱", ""), a.get("重さ_g", "")])
+            notes.append("実際の送料を記録 %s %s円" % (sku, int(num(a.get("円")))))
         elif kind == "発送した" and r and a.get("台帳の状態") in ("出品中", "終了"):
             rows.append({"SKU": sku, "状態": a["台帳の状態"]})
             notes.append("%s を %s に" % (sku, a["台帳の状態"]))
