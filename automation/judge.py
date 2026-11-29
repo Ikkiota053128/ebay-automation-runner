@@ -84,51 +84,84 @@ def box3(t):
 
 # 11/30 07:19 オーナー「付属品が付いている場合、付属品を送料込みで計算して！」：
 # 仕入れ先の商品名・説明に元箱・バッグ/ケース・充電器などの付属品があれば、種類の箱と重さに足してから送料を出す。数字は 店の設定 付属品の送料。
-ACC_NEG = r"(?:なし|無し|無|欠品|ありません|ございません|付きません|付属しません|は付属しない)"
+ACC_NEG = r"(?:なし|無し|無|なく|無く|ない|無い|欠品|ありません|ございません|付きません|付属しません|付属しない|not included|none)"
+ACC_CTX = r"付属品?|内容物|同梱物?|セット内容|添付品|付き|付|有り|あり|入り|included|w/|with"
 ACC_PACK_DEFAULT = {
-    "元箱": {"言葉": r"元箱|外箱|化粧箱|箱付|箱あり|箱有|BOX付|ボックス付|個装箱", "足すcm": 5, "足すg": 300},
+    "元箱": {"言葉": r"元箱|外箱|化粧箱|個装箱|箱付|箱あり|箱有|BOX付|ボックス付", "足すcm": 5, "足すg": 300},
     "バッグ・ケース": {"言葉": r"カメラバッグ|バッグ|キャリングケース|ソフトケース|ハードケース|収納ケース|専用ケース|ポーチ", "足すcm": 8, "足すg": 400},
-    "付属品": {"言葉": r"充電器|チャージャー|バッテリー|電池パック|ケーブル|コード|アダプター|アダプタ|リモコン|ストラップ|三脚|フード|フィルター|イヤーピース|メモリーカード|ACアダプ",
+    "付属品": {"言葉": r"充電器|チャージャー|バッテリー|電池パック|ケーブル|電源コード|ACコード|AVコード|USBコード|接続コード|アダプター|アダプタ|リモコン|ストラップ|三脚|レンズフード|メモリーカード|イヤーピース",
              "1つごとg": 100, "2つ以上で足すcm": 3},
-    "まとめて": {"言葉": r"付属品多数|付属品一式|フルセット|一式|セット品", "足すcm": 5, "足すg": 300},
+    "まとめて": {"言葉": r"付属品多数|付属品一式|フルセット|セット一式", "足すcm": 5, "足すg": 300},
 }
+ACC_PACK_EN = {   # 出品の英語（状態の説明の Included・タイトルの w/）
+    "元箱": {"言葉": r"\b(original |orig\.? )?box(ed)?\b", "足すcm": 5, "足すg": 300},
+    "バッグ・ケース": {"言葉": r"\b(camera bag|bag|carrying case|soft case|hard case|case|pouch)\b", "足すcm": 8, "足すg": 400},
+    "付属品": {"言葉": r"\b(charger|battery|batteries|cable|cord|adapter|strap|remote|tripod|hood|memory card|ear ?pieces?)\b",
+             "1つごとg": 100, "2つ以上で足すcm": 3},
+}
+# 同じ物の言い方をそろえる（日本語・英語）
+ACC_SAME = {"チャージャー": "充電器", "charger": "充電器", "電池パック": "バッテリー", "battery": "バッテリー", "batteries": "バッテリー",
+            "電源コード": "ケーブル", "acコード": "ケーブル", "avコード": "ケーブル", "usbコード": "ケーブル", "接続コード": "ケーブル", "cable": "ケーブル", "cord": "ケーブル",
+            "アダプタ": "アダプター", "adapter": "アダプター", "strap": "ストラップ", "remote": "リモコン", "tripod": "三脚", "hood": "レンズフード",
+            "memory card": "メモリーカード", "earpiece": "イヤーピース", "earpieces": "イヤーピース"}
 
 
-def acc_pack(w, box, text, rules=None):
-    """付属品の分だけ箱と重さを足す。返事：(重さg, "縦x横x高さ", 足した物の一覧)"""
+def _acc_hits(t, rules, ctx_all=False):
+    """付属品の言葉を拾う。日本語の説明では「付属品・内容物・同梱・〜付き」の近くの言葉だけ（本体の電池の話などを拾わない）。
+    すぐ後ろ（句読点まで・10文字以内）に「なし・なく・欠品」などがある言葉は数えない。"""
+    t = re.sub(r"ケース(径|サイズ|素材|幅|厚|の?直径)", "", str(t or ""))
+    t = re.sub(r"(商品|バー|レ|管理|品番|型番|郵便)コード", "", t)
+    ctx = [(m.start(), m.end() + 200) for m in re.finditer(r"付属品?|内容物|同梱物?|セット内容|添付品|一式", t)]
+    ctx += [(max(0, m.start() - 40), m.end()) for m in re.finditer(r"付き|付属|同梱|セット|一式|入り", t)]   # 「バッグ 充電器 ケーブル付き」のように前に並ぶ物
+    hits = {}
+    for name, r in rules.items():
+        if not isinstance(r, dict) or not r.get("言葉"):
+            continue
+        for m in re.finditer(r["言葉"], t, re.I):
+            after = re.split(r"[。、,，.\n・/／]", t[m.end():m.end() + 10])[0]
+            if re.search(ACC_NEG, after, re.I):
+                continue
+            near = ctx_all or any(a <= m.start() <= b for a, b in ctx) or re.match(r"\s*(付き|付|有り|あり|入り|セット)", t[m.end():m.end() + 4])
+            if not near and name != "元箱":   # 「元箱」「箱付」はそれだけで付属品と分かる
+                continue
+            w = m.group(0).lower()
+            hits.setdefault(name, set()).add(ACC_SAME.get(w, m.group(0)))
+    return hits
+
+
+def acc_pack(w, box, text, rules=None, en_text="", rules_en=None):
+    """付属品の分だけ箱と重さを足す。text＝日本語（仕入れ先の商品名・説明）、en_text＝英語（出品の Included・w/）。
+    返事：(重さg, "縦x横x高さ", 足した物の一覧)"""
     try:
         from common import settings
         rules = rules or settings().get("付属品の送料") or ACC_PACK_DEFAULT
     except Exception:
         rules = rules or ACC_PACK_DEFAULT
-    t = str(text or "")
-    t = re.sub(r"ケース(径|サイズ|素材|幅|厚|の?直径)", "", t)   # 腕時計の「ケース径」などは付属品ではない
     l, wd, h = box3(box)
     if not l:
         return w, box, []
+    hits = _acc_hits(text, rules)
+    for k, v in _acc_hits(en_text, rules_en or ACC_PACK_EN, ctx_all=True).items():
+        hits.setdefault(k, set()).update(v)
     add_cm, add_g, got = 0, 0, []
-    for name, r in rules.items():
-        if not isinstance(r, dict) or not r.get("言葉"):
-            continue
-        hits = [m.group(0) for m in re.finditer(r["言葉"], t, re.I)
-                if not re.match(r"\s*[:：]?\s*" + ACC_NEG, t[m.end():m.end() + 8])]
-        if not hits:
-            continue
+    for name, words in hits.items():
+        r = rules.get(name) or ACC_PACK_EN.get(name) or ACC_PACK_DEFAULT[name]
         if "1つごとg" in r:
-            kinds = sorted(set(hits))
-            add_g += int(r["1つごとg"]) * len(kinds)
-            if len(kinds) >= 2:
+            add_g += int(r["1つごとg"]) * len(words)
+            if len(words) >= 2:
                 add_cm = max(add_cm, int(r.get("2つ以上で足すcm", 0)))
-            got += kinds
+            got += sorted(words)
+        elif name == "バッグ・ケース":
+            add_cm += int(r.get("足すcm", 0))
+            add_g += int(r.get("足すg", 0))
+            got.append(name)
         else:
-            add_cm = max(add_cm, int(r.get("足すcm", 0))) if name != "バッグ・ケース" else add_cm + int(r.get("足すcm", 0))
+            add_cm = max(add_cm, int(r.get("足すcm", 0)))
             add_g += int(r.get("足すg", 0))
             got.append(name)
     if not got:
         return w, box, []
-    nb = "%dx%dx%d" % (l + add_cm, wd + add_cm, h + add_cm)
-    return int(w) + add_g, nb, got
-
+    return int(w) + add_g, "%dx%dx%d" % (l + add_cm, wd + add_cm, h + add_cm), got
 
 def ship_fedex(w, box, tbl):
     """GAS shipYen_ の FedEx と同じ：請求重量=max(実重量, 縦×横×高さ/5)、割増=ceil(max(実重量,容積/8)/500)×割増、燃油を掛ける"""

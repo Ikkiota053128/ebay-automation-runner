@@ -292,7 +292,15 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
         cn = {"notes": [], "func": "", "box": ""}
     # 11/30 07:19 オーナー「付属品が付いている場合、付属品を送料込みで計算して！」：説明まで読んで付属品の分の箱・重さで送料を出し直す。
     # 送料が上がって最低利益の値段に届かなければ出さない（値段は判定のときの教科書の値付けのまま）。
-    _w, _bx, _acc = judge.acc_pack(kind["重さ_g"], kind["箱"], (c.get("title", "") or "") + " " + (cn.get("_src") or ""))
+    _photo_acc = ""
+    if tt_title.get("写真で付属品"):   # 11/30 07:43 オーナー「全てやって！」：写真にだけ写っているバッグ・ケース・箱を、無料の画像AI（CLIP）で見つける
+        try:
+            import photo_acc
+            c["_photos"] = c.get("_photos") or photos_of(c)
+            _photo_acc = photo_acc.detect(c["_photos"], only=photo_acc.BIG_ONLY)["言葉"]
+        except Exception:
+            _photo_acc = ""
+    _w, _bx, _acc = judge.acc_pack(kind["重さ_g"], kind["箱"], (c.get("title", "") or "") + " " + (cn.get("_src") or ""), en_text=_photo_acc)
     _ship2 = judge.ship_fedex(_w, _bx, load_json(os.path.join(ROOT, "data", "判定", "送料表.json"), {}).get("FedEx") or {}) if _acc else ship
     if _ship2 is None:
         raise RuntimeError("付属品を入れるとFedExで送れない大きさ（%s）" % "・".join(_acc))

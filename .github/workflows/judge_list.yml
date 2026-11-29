@@ -14,7 +14,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -25,8 +25,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+          key: clip-v1
       - name: 写真を直す道具（Pillow）を入れる
-        run: pip install -q pillow
+        run: pip install -q pillow && pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q transformers
       - name: 判定と出品
         env:
           LEDGER_ROOT: ${{ github.workspace }}/data_repo

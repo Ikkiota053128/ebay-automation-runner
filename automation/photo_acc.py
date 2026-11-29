@@ -1,7 +1,7 @@
 """写真に写っている付属品を、無料の画像AI（CLIP・openai/clip-vit-base-patch32）で見つける。
 11/30 07:43 オーナー「全てやって！」（付属品が写真にしか写っていない品も、送料に入れる）。お金はかからない（GitHub の中で動かす）。
 - 写真1枚ずつ、「何が写っているか」の言葉の中でいちばん近いものを選ぶ。付属品の言葉が決まった確からしさ以上なら、その付属品があるとする。
-- 返事は judge.acc_pack に渡せる日本語の言葉（例「カメラバッグ 充電器 ケーブル 元箱」）。
+- 返事は judge.acc_pack の en_text に渡せる英語の言葉（例「bag charger cable box」）。
 - 使い方：found = detect(写真のURLの一覧) → {"付属品": [...], "言葉": "…", "写真ごと": [...]}
 - 単独で動かすと（python photo_acc.py）、出品中の品のドライラン（読むだけ）：data/判定/写真の付属品.json。"""
 import io, os, re, sys, time, urllib.request
@@ -9,10 +9,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # 写っている物の言葉（英語で聞く）と、付属品のときの日本語（acc_pack の言葉）
 LABELS = [
-    ("a camera bag", "カメラバッグ"), ("a soft carrying case or pouch", "ソフトケース"), ("a hard carrying case", "ハードケース"),
-    ("a battery charger", "充電器"), ("a rechargeable camera battery", "バッテリー"), ("cables and cords", "ケーブル"),
-    ("an AC power adapter", "アダプター"), ("a remote control", "リモコン"), ("a cardboard retail box", "元箱"),
-    ("a product box and packaging", "元箱"), ("a camera strap", "ストラップ"), ("a tripod", "三脚"),
+    ("a camera bag", "bag"), ("a soft carrying case or pouch", "case"), ("a hard carrying case", "case"),
+    ("a battery charger", "charger"), ("a rechargeable camera battery", "battery"), ("cables and cords", "cable"),
+    ("an AC power adapter", "adapter"), ("a remote control", "remote"), ("a cardboard retail box", "box"),
+    ("a product box and packaging", "box"), ("a camera strap", "strap"), ("a tripod", "tripod"),
     # 本体（付属品ではない）
     ("a camcorder", None), ("a digital camera", None), ("a film camera", None), ("a camera lens", None), ("a wristwatch", None),
     ("a guitar effects pedal", None), ("a fishing reel", None), ("headphones", None), ("a portable audio player", None),
@@ -39,7 +39,10 @@ def _img(url):
     return im
 
 
-def detect(urls, min_p=0.45, max_photos=12):
+BIG_ONLY = {"bag", "case", "box"}   # 出品の判定で使うのは、送料を大きく変える物（バッグ・ケース・箱）だけ（小物は見まちがいが多い）
+
+
+def detect(urls, min_p=0.45, max_photos=12, only=None):
     import torch
     m, proc = _load()
     texts = ["a photo of " + t for t, _ in LABELS]
@@ -56,7 +59,7 @@ def detect(urls, min_p=0.45, max_photos=12):
         i = max(range(len(pr)), key=lambda j: pr[j])
         lab, ja = LABELS[i]
         per.append({"写真": u, "いちばん近い": lab, "確からしさ": round(pr[i], 2)})
-        if ja and pr[i] >= min_p and ja not in found:
+        if ja and pr[i] >= min_p and ja not in found and (not only or ja in only):
             found.append(ja)
     return {"付属品": found, "言葉": " ".join(found), "写真ごと": per}
 
@@ -85,13 +88,13 @@ if __name__ == "__main__":
             continue
         k = kinds.get(str((o[0] if o else {}).get("categoryId") or ""))
         urls = (it.get("product") or {}).get("imageUrls") or []
-        res = detect(urls)
+        res = detect(urls, only=BIG_ONLY if os.environ.get("PHOTO_ACC_BIG", "1") == "1" else None)
         out["見た"] += 1
         row = {"SKU": r["SKU"], "タイトル": ((it.get("product") or {}).get("title") or "")[:70], "写真": len(urls), "付属品": res["付属品"],
                "写真ごと": [(p.get("いちばん近い"), p.get("確からしさ")) for p in res["写真ごと"]]}
         if res["付属品"] and isinstance(k, dict) and k.get("箱"):
             out["付属品あり"] += 1
-            w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], res["言葉"])
+            w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], "", en_text=res["言葉"])
             new = judge.ship_fedex(w, bx, st)
             old = int(float(r.get("出品時の海外送料(円)") or 0))
             if new and new > old:
