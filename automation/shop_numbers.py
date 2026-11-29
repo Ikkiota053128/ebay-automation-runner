@@ -16,6 +16,7 @@ cfg = settings()
 cfg0 = copy.deepcopy(cfg)
 cfg0.setdefault("値付けの式_第5章", {})["基準以下の上乗せ_率"] = 0
 led = {r["SKU"]: r for r in read_ledger()}
+by_id = {r.get("eBayの出品ID"): r for r in led.values() if r.get("eBayの出品ID")}   # SKU の無い注文は出品IDで台帳を引く
 today = dt.datetime.now(PT).date()
 m1 = today.replace(day=1)
 m0 = (m1 - dt.timedelta(days=1)).replace(day=1)
@@ -57,7 +58,9 @@ def summarize(orders, start, end):
             sku = li.get("sku") or ""
             s["SKU"].append(sku or "SKUなし")
             price = float((li.get("lineItemCost") or {}).get("value") or 0) / max(q, 1)
-            row = led.get(sku)
+            row = led.get(sku) or by_id.get(str(li.get("legacyItemId") or ""))
+            if row and not sku:
+                s["SKU"][-1] = row["SKU"]
             try:
                 py = profit_yen(price, row, cfg if t >= dt.date(2026, 12, 1) else cfg0) * q if row else None
             except Exception:
