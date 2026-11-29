@@ -315,11 +315,22 @@ def browse_stop(reset_iso):
 
 
 # ---------------------------------------------------------------- 値付けの式（第5章・14章）
+def fee_extra(cfg=None):
+    """基準以下の手数料の上乗せ（教科書 リスク管理の章：標準以下は翌月の落札手数料に6%上乗せ・4か月以上で7%）。
+    11/29 17:18 オーナー「1と3を進めて」。店の設定 値付けの式_第5章 → 基準以下の上乗せ_率（標準に戻ったら 0 にする）。"""
+    try:
+        cfg = cfg if cfg is not None else settings()
+        return float((cfg.get("値付けの式_第5章") or {}).get("基準以下の上乗せ_率") or 0)
+    except Exception:
+        return 0.0
+
+
 def floor_price(row, cfg):
     """利益の条件（率5%・1,500円）を満たす一番安い売値（ドル）。必要な値が欠けていれば None。"""
     f = cfg.get("値付けの式_第5章", {})
     fx = num(row.get("為替")) or f.get("為替_円per米ドル")
     fee, duty = pct(row.get("手数料率")), pct(row.get("関税率"))
+    fee = None if fee is None else fee + fee_extra(cfg)
     cost, ship = num(row.get("仕入値(円)")), num(row.get("出品時の海外送料(円)"))
     fixed = (num(row.get("固定費(円)")) or 0) + (num(row.get("国内送料(円)")) or 0)
     if not fx or fee is None or duty is None or not cost or not ship:
@@ -338,6 +349,7 @@ def price_at_rate(row, cfg, rate):
     f = cfg.get("値付けの式_第5章", {})
     fx = num(row.get("為替")) or f.get("為替_円per米ドル")
     fee, duty = pct(row.get("手数料率")), pct(row.get("関税率"))
+    fee = None if fee is None else fee + fee_extra(cfg)
     cost, ship = num(row.get("仕入値(円)")), num(row.get("出品時の海外送料(円)"))
     fixed = (num(row.get("固定費(円)")) or 0) + (num(row.get("国内送料(円)")) or 0)
     if not fx or fee is None or duty is None or not cost or not ship or 1 - fee - duty - rate <= 0:
@@ -366,7 +378,7 @@ def best_offer_terms(row, cfg, price, fp=None, textbook=None):
 def profit_yen(price, row, cfg):
     f = cfg.get("値付けの式_第5章", {})
     fx = num(row.get("為替")) or f.get("為替_円per米ドル")
-    return price * fx * (1 - pct(row.get("手数料率")) - pct(row.get("関税率"))) - num(row.get("仕入値(円)")) \
+    return price * fx * (1 - pct(row.get("手数料率")) - fee_extra(cfg) - pct(row.get("関税率"))) - num(row.get("仕入値(円)")) \
         - num(row.get("出品時の海外送料(円)")) - (num(row.get("固定費(円)")) or 0) - (num(row.get("国内送料(円)")) or 0)
 
 

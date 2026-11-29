@@ -10,7 +10,7 @@
 """
 import collections, json, math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, load_json, num
+from common import ROOT, load_json, num, fee_extra
 from price_adjust import JUNK, is_acc, clean, norm
 
 RULE_OUT = re.compile(r"pokemon|pokémon|nintendo|switch|playstation|\bps[2-5]\b|game|anime|figure|sanrio|disney|gundam|"
@@ -229,7 +229,7 @@ def textbook_outlier(act0):
 def quote(act0, d, qs):
     """GAS quotePrice_ の②（Active の競合がある場合）。競合が無い品は見送り（GAS の③④は使わない＝相場と比べられない品は出さない）"""
     r2 = lambda x: round(x * 100) / 100
-    k = d["fee"] + d["duty"]
+    k = d["fee"] + d["duty"] + fee_extra()
     base = d["cost"] + d["dom"] + d["ship"] + d["fixed"]
     fp = floor_price(base, 1 - k, d["fx"], qs["floorYen"], qs["floorRate"])
     if fp is None:
@@ -278,7 +278,7 @@ def quote(act0, d, qs):
 def cost_plus(d, qs, cfg):
     """教科書 第5章のコストプラス（競合が無い品）：利益＝売値の 15%（コストプラス_売値に対する利益率）、1品の利益は 2万円まで（コストプラス_1品の利益の上限_円）。
     フロア（5%・1,500円）より安くはしない。11/24 19:23 オーナー「おすすめは 2でお願いします」"""
-    k = d["fee"] + d["duty"]
+    k = d["fee"] + d["duty"] + fee_extra()
     base = d["cost"] + d["dom"] + d["ship"] + d["fixed"]
     fp = floor_price(base, 1 - k, d["fx"], qs["floorYen"], qs["floorRate"])
     rate = float(cfg.get("コストプラス_売値に対する利益率", 0.15))
@@ -294,7 +294,7 @@ def cost_plus(d, qs, cfg):
 
 
 def profit(price, d):
-    raw = price * d["fx"] * (1 - d["fee"] - d["duty"]) - d["cost"] - d["dom"] - d["ship"] - d["fixed"]
+    raw = price * d["fx"] * (1 - d["fee"] - fee_extra() - d["duty"]) - d["cost"] - d["dom"] - d["ship"] - d["fixed"]
     return round(raw), raw / (price * d["fx"]) if price else 0
 
 

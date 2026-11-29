@@ -9,7 +9,7 @@
 - 出した品は台帳に1行・GAS へ kind=ghnew（「GASにv664」が true のときだけ）。GAS の出品一覧に載り、GAS が同じ型番を出さない。
 - 検索（Browse）の残りが「Browseの残りの下限」より少ないときは止める（GAS の分を残す）。
 """
-import collections, json, os, re, statistics, sys, time, urllib.parse
+import collections, datetime as dt, json, os, re, statistics, sys, time, urllib.parse
 import title_make
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (best_offer_terms, hand_only, ROOT, Ebay, EbayError, err_text, now, jst, settings, timetable, notify, read_ledger, save_ledger, write_run,
@@ -521,6 +521,11 @@ def main():
     mauto = load_json(mauto_p, {})
     # 11/21 21:34 オーナー「在庫管理もしっかりして！」：出品中のメルカリの品が、1日に見回れる数（時刻表 メルカリの見回り_1日）に届いたら、
     # メルカリの自動出品を止める（見回れない品を増やさない）。止めた品は今までどおり「GO確認待ち」。
+    # 11/29 17:18 オーナー「1と3を進めて」：個人の1点物（メルカリ・Yahoo!フリマ・ヤフオク・ラクマ）の新しい出品は1日の上限まで
+    ONEOFF = re.compile(r"mercari\.com/|paypayfleamarket\.yahoo\.co\.jp|auctions\.yahoo\.co\.jp|page\.auctions\.yahoo|fril\.jp|rakuma\.rakuten", re.I)
+    oneoff_p = os.path.join(ROOT, "data", "判定", "1点物の出品.json")
+    oneoff = load_json(oneoff_p, {})
+    oneoff_cap = int(tt.get("1点物の出品_1日", 10 ** 6))
     m_live = sum(1 for r in led if r.get("状態") == "出品中" and "mercari.com/item/" in str(r.get("仕入元URL", "")))
     m_cap = int(tt.get("メルカリの見回り_1日", 180))
     m_day_cap = min(int(tt.get("メルカリの自動出品_1日", 5)), mauto.get(now().strftime("%Y-%m-%d"), 0) + max(0, m_cap - m_live))   # 空きの分だけ
@@ -675,9 +680,15 @@ def main():
                             r.update(結論="人に返す", 理由="送られた写真が%d枚未満" % int(tt.get("写真の最低枚数", 3)))
                         elif not c.get("写真ファイル") and len(c.setdefault("_photos", more_photos(c))) < int(tt.get("写真の最低枚数", 3)):
                             r.update(結論="GASへ", 理由="写真が%d枚未満（GASが商品ページから集める）" % int(tt.get("写真の最低枚数", 3)))
+                        elif ONEOFF.search(str(c.get("url") or "")) and oneoff.get(now().strftime("%Y-%m-%d"), 0) >= oneoff_cap:
+                            # 11/29 17:18 オーナー「1と3を進めて」：基準以下の間は、在庫切れが起きやすい個人の1点物の新しい出品を減らす（時刻表 判定と出品 → 1点物の出品_1日）
+                            r.update(結論="GO（後回し）", 理由="個人の1点物は1日%d品まで（基準以下の間・在庫切れの不良を出さない）" % oneoff_cap)
                         else:
                             r.update(結論="GO")
                             live_models.append(k)
+                            if ONEOFF.search(str(c.get("url") or "")):
+                                oneoff[now().strftime("%Y-%m-%d")] = oneoff.get(now().strftime("%Y-%m-%d"), 0) + 1
+                                save_json(oneoff_p, {k2: v2 for k2, v2 in oneoff.items() if k2 >= (now() - dt.timedelta(days=14)).strftime("%Y-%m-%d")})
                             if kind.get("新しい"):
                                 new_cat[cat] = new_cat.get(cat, 0) + 1
                                 save_json(os.path.join(ROOT, "data", "判定", "新しいカテゴリの出品.json"), new_cat)
