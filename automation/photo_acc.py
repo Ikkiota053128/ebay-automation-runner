@@ -42,7 +42,7 @@ def _img(url):
 BIG_ONLY = {"bag", "case", "box"}   # 出品の判定で使うのは、送料を大きく変える物（バッグ・ケース・箱）だけ（小物は見まちがいが多い）
 
 
-def detect(urls, min_p=0.45, max_photos=12, only=None):
+def detect(urls, min_p=0.6, max_photos=12, only=None):   # 11/30 120品の試し：0.6 以上は箱・ケースの写真でほぼ当たり、0.45〜0.57 は見まちがいが混ざる
     import torch
     m, proc = _load()
     texts = ["a photo of " + t for t, _ in LABELS]

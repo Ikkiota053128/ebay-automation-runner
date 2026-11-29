@@ -56,6 +56,12 @@ for r in rows:
     src = (DESC.get(sku) or {}).get("説明") or ""
     if not src and cfg.get("説明も読む", True) and not re.search(r"mercari|fril\.jp|amazon\.", r.get("仕入元URL") or ""):
         src = cond_note.source_text({"url": r.get("仕入元URL") or ""})
+    if cfg.get("写真も見る"):   # 写真にだけ写っているバッグ・ケース・箱（CLIP・photo_acc）
+        try:
+            import photo_acc
+            inc += " " + photo_acc.detect((it.get("product") or {}).get("imageUrls") or [], only=photo_acc.BIG_ONLY)["言葉"]
+        except Exception as e:
+            out.setdefault("写真のエラー", str(e)[:200])
     if not (inc.strip() or src.strip()):
         continue
     w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], src, en_text=inc)
