@@ -290,6 +290,19 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
         cn["_src"] = _src
     except Exception:
         cn = {"notes": [], "func": "", "box": ""}
+    # 11/30 07:19 オーナー「付属品が付いている場合、付属品を送料込みで計算して！」：説明まで読んで付属品の分の箱・重さで送料を出し直す。
+    # 送料が上がって最低利益の値段に届かなければ出さない（値段は判定のときの教科書の値付けのまま）。
+    _w, _bx, _acc = judge.acc_pack(kind["重さ_g"], kind["箱"], (c.get("title", "") or "") + " " + (cn.get("_src") or ""))
+    _ship2 = judge.ship_fedex(_w, _bx, load_json(os.path.join(ROOT, "data", "判定", "送料表.json"), {}).get("FedEx") or {}) if _acc else ship
+    if _ship2 is None:
+        raise RuntimeError("付属品を入れるとFedExで送れない大きさ（%s）" % "・".join(_acc))
+    if _ship2 > ship:
+        k = 1 - float(kind.get("手数料率", 0.1742)) - judge.fee_extra() - float(kind.get("関税率", 0.15))
+        fp = round(fp + (_ship2 - ship) / (152 * k), 2)
+        if price < fp:
+            raise RuntimeError("付属品（%s）の分の送料 %d円→%d円 で最低利益の値段 $%.2f に届かない" % ("・".join(_acc), ship, _ship2, fp))
+        ship = _ship2
+    c["_ship"], c["_pack"] = ship, (_w, _bx)
     # 11/23 19:26 オーナー「OK」：タイトルを教科書の形に（ブランド＋型番＋種類＋状態＋付属品＋From Japan・80文字まで）・型番を仕入れ先と照合
     if tt_title.get("教科書のタイトル"):
         import title_make
@@ -339,7 +352,8 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
                 html = html.replace(">%s<" % _t0, ">%s<" % title)
         except Exception:
             pass
-    w, (l, wd, h) = kind["重さ_g"], sorted([float(x) for x in kind["箱"].split("x")], reverse=True)
+    _pw, _pb = c.get("_pack") or (kind["重さ_g"], kind["箱"])
+    w, (l, wd, h) = _pw, sorted([float(x) for x in _pb.split("x")], reverse=True)
     pol = dict(kind.get("ポリシー") or {})
     if re.search(r"netmall\.hardoff\.co\.jp|ec\.treasure-f\.com", c.get("url", "")):   # 発送まで日数がかかる店：発送10営業日（11/18 21:46 オーナー）
         p10 = load_json(os.path.join(ROOT, "data", "判定", "発送10日のポリシー.json"), {}).get("id")
@@ -665,7 +679,8 @@ def main():
                 elif kind.get("新しい") and new_cat.get(cat, 0) >= int(tt.get("新しいカテゴリのカナリア_件", 2)):
                     r.update(結論="GO（後回し）", 理由="新しいカテゴリのカナリア（%s）はオーナーが見てから" % kind["名前"])
                 else:
-                    ship = judge.ship_fedex(kind["重さ_g"], kind["箱"], st["FedEx"])
+                    _w, _bx, _acc = judge.acc_pack(kind["重さ_g"], kind["箱"], c["title"])   # 11/30 07:19 オーナー「付属品を送料込みで」
+                    ship = judge.ship_fedex(_w, _bx, st["FedEx"])
                     d = {"cost": c["price"], "dom": c.get("dom", 2000), "ship": ship, "fee": kind.get("手数料率", 0.1742),
                          "duty": kind.get("関税率", 0.15), "fixed": 0, "fx": 152}
                     price, how, fp = judge.cost_plus(d, qs, cp_cfg) if cp else judge.quote(act, d, qs)
@@ -754,7 +769,7 @@ def main():
                                                           "cost": c["price"], "src": c["url"]})
                                         if sku not in ledger_skus:
                                             rows.append({"SKU": sku, "eBayの出品ID": lid, "offerId": oid, "仕入元URL": c["url"],
-                                                         "仕入元の種類": kind_of(c["url"], cfg), "仕入値(円)": c["price"], "出品時の海外送料(円)": ship,
+                                                         "仕入元の種類": kind_of(c["url"], cfg), "仕入値(円)": c["price"], "出品時の海外送料(円)": c.get("_ship", ship),
                                                          "売値(ドル)": "%.2f" % price, "状態": "出品中", "出品日": now().strftime("%Y-%m-%d"),
                                                          "タイトル": pl["title"], "eBayの状態ID": cond, "手数料率": d["fee"], "関税率": d["duty"],
                                                          "固定費(円)": 0, "国内送料(円)": d["dom"], "為替": 152, "移した日時": "",

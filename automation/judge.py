@@ -82,6 +82,54 @@ def box3(t):
     return n if len(n) == 3 else [0, 0, 0]
 
 
+# 11/30 07:19 オーナー「付属品が付いている場合、付属品を送料込みで計算して！」：
+# 仕入れ先の商品名・説明に元箱・バッグ/ケース・充電器などの付属品があれば、種類の箱と重さに足してから送料を出す。数字は 店の設定 付属品の送料。
+ACC_NEG = r"(?:なし|無し|無|欠品|ありません|ございません|付きません|付属しません|は付属しない)"
+ACC_PACK_DEFAULT = {
+    "元箱": {"言葉": r"元箱|外箱|化粧箱|箱付|箱あり|箱有|BOX付|ボックス付|個装箱", "足すcm": 5, "足すg": 300},
+    "バッグ・ケース": {"言葉": r"カメラバッグ|バッグ|キャリングケース|ソフトケース|ハードケース|収納ケース|専用ケース|ポーチ", "足すcm": 8, "足すg": 400},
+    "付属品": {"言葉": r"充電器|チャージャー|バッテリー|電池パック|ケーブル|コード|アダプター|アダプタ|リモコン|ストラップ|三脚|フード|フィルター|イヤーピース|メモリーカード|ACアダプ",
+             "1つごとg": 100, "2つ以上で足すcm": 3},
+    "まとめて": {"言葉": r"付属品多数|付属品一式|フルセット|一式|セット品", "足すcm": 5, "足すg": 300},
+}
+
+
+def acc_pack(w, box, text, rules=None):
+    """付属品の分だけ箱と重さを足す。返事：(重さg, "縦x横x高さ", 足した物の一覧)"""
+    try:
+        from common import settings
+        rules = rules or settings().get("付属品の送料") or ACC_PACK_DEFAULT
+    except Exception:
+        rules = rules or ACC_PACK_DEFAULT
+    t = str(text or "")
+    t = re.sub(r"ケース(径|サイズ|素材|幅|厚|の?直径)", "", t)   # 腕時計の「ケース径」などは付属品ではない
+    l, wd, h = box3(box)
+    if not l:
+        return w, box, []
+    add_cm, add_g, got = 0, 0, []
+    for name, r in rules.items():
+        if not isinstance(r, dict) or not r.get("言葉"):
+            continue
+        hits = [m.group(0) for m in re.finditer(r["言葉"], t, re.I)
+                if not re.match(r"\s*[:：]?\s*" + ACC_NEG, t[m.end():m.end() + 8])]
+        if not hits:
+            continue
+        if "1つごとg" in r:
+            kinds = sorted(set(hits))
+            add_g += int(r["1つごとg"]) * len(kinds)
+            if len(kinds) >= 2:
+                add_cm = max(add_cm, int(r.get("2つ以上で足すcm", 0)))
+            got += kinds
+        else:
+            add_cm = max(add_cm, int(r.get("足すcm", 0))) if name != "バッグ・ケース" else add_cm + int(r.get("足すcm", 0))
+            add_g += int(r.get("足すg", 0))
+            got.append(name)
+    if not got:
+        return w, box, []
+    nb = "%dx%dx%d" % (l + add_cm, wd + add_cm, h + add_cm)
+    return int(w) + add_g, nb, got
+
+
 def ship_fedex(w, box, tbl):
     """GAS shipYen_ の FedEx と同じ：請求重量=max(実重量, 縦×横×高さ/5)、割増=ceil(max(実重量,容積/8)/500)×割増、燃油を掛ける"""
     l, wd, h = box3(box)
@@ -309,7 +357,8 @@ def judge(eb, cand, profs, ship_tbl, qs, me, my_ids, fx):
     cond = cond_of(cand["title"])
     if cond is None:
         return dict(r, 結論="見送り", 理由="新品か中古か商品名から読めない")
-    ship = ship_fedex(pf["重さ_g"], pf["箱"], ship_tbl["FedEx"])
+    _w, _bx, _ = acc_pack(pf["重さ_g"], pf["箱"], cand["title"])
+    ship = ship_fedex(_w, _bx, ship_tbl["FedEx"])
     if not ship:
         return dict(r, 結論="見送り", 理由="FedExで送れない大きさ")
     d = {"cost": cand["price"], "dom": cand.get("dom", 2000), "ship": ship, "fee": pf["手数料率"] or 0.1742,
