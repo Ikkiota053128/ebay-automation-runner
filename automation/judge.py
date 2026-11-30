@@ -92,12 +92,16 @@ ACC_PACK_DEFAULT = {
     "付属品": {"言葉": r"充電器|チャージャー|バッテリー|電池パック|ケーブル|電源コード|ACコード|AVコード|USBコード|接続コード|アダプター|アダプタ|リモコン|ストラップ|三脚|レンズフード|メモリーカード|イヤーピース",
              "1つごとg": 100, "2つ以上で足すcm": 3},
     "まとめて": {"言葉": r"付属品多数|付属品一式|フルセット|セット一式", "足すcm": 5, "足すg": 300},
+    # 11/30 11:11 オーナー「これらも付属品扱いなるから、重さ、送料計算間違えないで」：「箱：有り」の箱・説明書・CD も数える
+    "箱": {"言葉": r"(?<![元外個装化粧])箱(?![根型])", "足すcm": 5, "足すg": 300},
+    "紙もの": {"言葉": r"取扱説明書|取説|説明書|操作ガイド|マニュアル|CD-?ROM|ソフトウェア|保証書", "1つごとg": 80, "2つ以上で足すcm": 0},
 }
 ACC_PACK_EN = {   # 出品の英語（状態の説明の Included・タイトルの w/）
     "元箱": {"言葉": r"\b(original |orig\.? )?box(ed)?\b", "足すcm": 5, "足すg": 300},
     "バッグ・ケース": {"言葉": r"\b(camera bag|bag|carrying case|soft case|hard case|case|pouch)\b", "足すcm": 8, "足すg": 400},
     "付属品": {"言葉": r"\b(charger|battery|batteries|cable|cord|adapter|strap|remote|tripod|hood|memory card|ear ?pieces?)\b",
              "1つごとg": 100, "2つ以上で足すcm": 3},
+    "紙もの": {"言葉": r"\b(manual|instructions?|cd-?rom|software|warranty card)\b", "1つごとg": 80, "2つ以上で足すcm": 0},
 }
 # 同じ物の言い方をそろえる（日本語・英語）
 ACC_SAME = {"チャージャー": "充電器", "charger": "充電器", "電池パック": "バッテリー", "battery": "バッテリー", "batteries": "バッテリー",
@@ -143,22 +147,29 @@ def acc_pack(w, box, text, rules=None, en_text="", rules_en=None):
     hits = _acc_hits(text, rules)
     for k, v in _acc_hits(en_text, rules_en or ACC_PACK_EN, ctx_all=True).items():
         hits.setdefault(k, set()).update(v)
-    add_cm, add_g, got = 0, 0, []
+    if "箱" in hits:
+        if "元箱" in hits:
+            hits.pop("箱")
+        else:
+            hits["元箱"] = hits.pop("箱")
+    # 箱の大きさは足し算（元箱・まとめて の大きいほう ＋ 小物が2つ以上 ＋ バッグ・ケース）。重さは全部の足し算
+    cm_box, cm_small, cm_bag, add_g, got = 0, 0, 0, 0, []
     for name, words in hits.items():
         r = rules.get(name) or ACC_PACK_EN.get(name) or ACC_PACK_DEFAULT[name]
         if "1つごとg" in r:
             add_g += int(r["1つごとg"]) * len(words)
             if len(words) >= 2:
-                add_cm = max(add_cm, int(r.get("2つ以上で足すcm", 0)))
+                cm_small = max(cm_small, int(r.get("2つ以上で足すcm", 0)))
             got += sorted(words)
         elif name == "バッグ・ケース":
-            add_cm += int(r.get("足すcm", 0))
+            cm_bag += int(r.get("足すcm", 0))
             add_g += int(r.get("足すg", 0))
             got.append(name)
         else:
-            add_cm = max(add_cm, int(r.get("足すcm", 0)))
+            cm_box = max(cm_box, int(r.get("足すcm", 0)))
             add_g += int(r.get("足すg", 0))
             got.append(name)
+    add_cm = cm_box + cm_small + cm_bag
     if not got:
         return w, box, []
     return int(w) + add_g, "%dx%dx%d" % (l + add_cm, wd + add_cm, h + add_cm), got
