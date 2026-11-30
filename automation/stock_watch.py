@@ -189,10 +189,17 @@ def alt_sources(r):
             _, items = fn(m)
             time.sleep(2)
             found += [it for it in items if it["url"] != r.get("仕入元URL") and not keep(it, m)]
+        # 12/01 07:57 オーナー「全部やって」：型番がそのまま商品名にあり、付属品・ジャンク・別の品でなく、元の仕入値に近い品だけ（香水などを出さない）
+        from model_grow import mkey
+        from price_adjust import JUNK, ACC
+        import judge
+        cost = num(r.get("仕入値(円)")) or 0
+        k = mkey(md)
+        found = [it for it in found if k and k in mkey(it.get("title")) and not JUNK.search(it.get("title") or "") and not ACC.search(it.get("title") or "")
+                 and not judge.is_acc_ja(it.get("title") or "", md) and (not cost or 0.4 * cost <= float(it.get("price") or 0) <= 2.0 * cost)]
         found.sort(key=lambda it: it["price"])
         if not found:
-            return "\n  代わりの仕入れ先：楽天・Yahoo!ショッピングに同じ型番の在庫ありが見つからない"
-        cost = num(r.get("仕入値(円)")) or 0
+            return "\n  代わりの仕入れ先：楽天・Yahoo!ショッピングに、同じ型番・元の仕入値に近い在庫ありの品が見つからない（メルカリ・ヤフオクを手で探す）"
         return "\n  代わりの仕入れ先（同じ品か商品名を必ず確かめる・元の仕入値 %s円）：" % int(cost) + "".join(
             "\n   ・%s円 %s\n     %s" % (it["price"], it["title"][:50], it["url"]) for it in found[:3])
     except Exception as e:
