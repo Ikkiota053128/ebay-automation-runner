@@ -119,7 +119,23 @@ if rows:
             if re.search(r"ロボットではありません|captcha|アクセスが集中|アクセスを制限|しばらくしてから", txt, re.I):
                 out["止めた"] = "ロボットの確認・アクセス制限の画面（%s）" % r["SKU"]
                 break
-            if "fril.jp" in url:   # ラクマ：売り切れは「SOLD OUT」、販売中は「購入に進む」（11/24 09:04 の試し）
+            _av = []
+            if "fril.jp" in url:   # 12/01：ページの「おすすめ」のほかの品の SOLDOUT を拾わないよう、まずこの品のデータ（ld+json の在庫）を見る
+                try:
+                    _av = re.findall(r'"availability"\s*:\s*"([^"]+)"', pg.content())
+                except Exception:
+                    _av = []
+            if "fril.jp" in url and _av and not re.search(r"ページは見つかりませんでした|削除されました", txt):
+                if "購入申請" in txt:
+                    res = "ない"
+                elif any(re.search(r"InStock", a, re.I) for a in _av):
+                    res = "ある"
+                elif all(re.search(r"OutOfStock|SoldOut", a, re.I) for a in _av):
+                    res = "ない"
+                else:
+                    out["読めない"].append({"SKU": r["SKU"], "理由": "ラクマ：データの在庫が分からない %s" % _av[:2]})
+                    continue
+            elif "fril.jp" in url:   # ラクマ：売り切れは「SOLD OUT」、販売中は「購入に進む」（11/24 09:04 の試し）
                 if re.search(r"SOLD ?OUT", txt[:4000]) or re.search(r"削除されました|ページが見つかりません|ページは見つかりませんでした|存在しません", txt):
                     res = "ない"
                 elif "購入申請" in txt:   # 11/24 09:54：出品者の承認が要る品に変わった → すぐ買えないので在庫0にする
