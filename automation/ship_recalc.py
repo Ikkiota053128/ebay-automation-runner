@@ -32,6 +32,8 @@ st = load_json(os.path.join(ROOT, "data", "判定", "送料表.json"), {})["FedE
 scfg = settings()
 eb = Ebay()
 rows = [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId") and not r["SKU"].startswith("STK-")]
+if cfg.get("SKU"):   # 決まった品だけ（確かめるとき）
+    rows = [r for r in rows if r["SKU"] in set(cfg["SKU"])]
 out = {"時刻": jst(), "本番": live, "見た": 0, "付属品あり": 0, "送料が上がる": [], "読めない": 0, "種類が分からない": 0}
 changed = []
 for r in rows:
@@ -62,6 +64,8 @@ for r in rows:
             inc += " " + photo_acc.detect((it.get("product") or {}).get("imageUrls") or [], only=photo_acc.BIG_ONLY)["言葉"]
         except Exception as e:
             out.setdefault("写真のエラー", str(e)[:200])
+    if cfg.get("SKU"):
+        out.setdefault("読んだ文", {})[sku] = {"出品の英語": inc, "仕入れ先の説明": src[:4000]}
     if not (inc.strip() or src.strip()):
         continue
     w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], src, en_text=inc)
