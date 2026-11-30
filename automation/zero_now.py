@@ -1,7 +1,7 @@
 """確かめ済みの売り切れの品を、すぐ在庫0にする（手で動かす）。12/01 08:51 オーナー「OK」。
 - 対象：ZERO_SKU（カンマ区切り）。台帳で「出品中」の品だけ。
 - 在庫0 → 読み直して0を確かめた品だけ、台帳を「在庫ゼロ」にする（5章）。"""
-import os, sys
+import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import Ebay, EbayError, err_text, jst, read_ledger, save_ledger, notify
 
@@ -23,7 +23,7 @@ for r in rows:
         r["状態"] = "在庫ゼロ"
         done.append(r)
     else:
-        bad.append((r["SKU"], err_text(body)))
+        bad.append((r["SKU"], err_text(body) or json.dumps(body, ensure_ascii=False)[:800]))
 if done:
     save_ledger(done, ["状態"], "在庫ゼロ_すぐ")
 msg = "【在庫を0に（確かめ済み）】%s 対象 %d品・0にした %d品・失敗 %d品" % (jst(), len(rows), len(done), len(bad))
