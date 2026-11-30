@@ -13,7 +13,7 @@ LABELS = [
     ("a battery charger", "charger"), ("a rechargeable camera battery", "battery"), ("cables and cords", "cable"),
     ("an AC power adapter", "adapter"), ("a remote control", "remote"), ("a cardboard retail box", "box"),
     ("a product box and packaging", "box"),
-    ("a camera laid out with its retail box, manual, charger and cables", "full set"),
+    ("a camera laid out with its retail box, manual, charger and cables", "box"),
     ("many accessories laid out together: charger, cables, strap and manual", "full set"), ("a camera strap", "strap"), ("a tripod", "tripod"),
     # 本体（付属品ではない）
     ("a camcorder", None), ("a digital camera", None), ("a film camera", None), ("a camera lens", None), ("a wristwatch", None),

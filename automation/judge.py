@@ -148,12 +148,14 @@ def acc_pack(w, box, text, rules=None, en_text="", rules_en=None):
     hits = _acc_hits(text, rules)
     for k, v in _acc_hits(en_text, rules_en or ACC_PACK_EN, ctx_all=True).items():
         hits.setdefault(k, set()).update(v)
+    if "まとめて" in hits and any(k != "まとめて" for k in hits):   # 「一式・フルセット」は、ほかに何も分からないときだけ（同じ物を2回数えない）
+        hits.pop("まとめて")
     if "箱" in hits:
         if "元箱" in hits:
             hits.pop("箱")
         else:
             hits["元箱"] = hits.pop("箱")
-    # 箱の大きさは足し算（元箱・まとめて の大きいほう ＋ 小物が2つ以上 ＋ バッグ・ケース）。重さは全部の足し算
+    # 箱の大きさ：元箱・バッグの大きいほう ＋ 小物が2つ以上の分。重さは全部の足し算
     cm_box, cm_small, cm_bag, add_g, got = 0, 0, 0, 0, []
     for name, words in hits.items():
         r = rules.get(name) or ACC_PACK_EN.get(name) or ACC_PACK_DEFAULT[name]
@@ -170,7 +172,7 @@ def acc_pack(w, box, text, rules=None, en_text="", rules_en=None):
             cm_box = max(cm_box, int(r.get("足すcm", 0)))
             add_g += int(r.get("足すg", 0))
             got.append(name)
-    add_cm = cm_box + cm_small + cm_bag
+    add_cm = max(cm_box, cm_bag) + cm_small   # バッグの中に付属品を入れて送れるので、箱とバッグは大きいほう＋小物の分
     if not got:
         return w, box, []
     return int(w) + add_g, "%dx%dx%d" % (l + add_cm, wd + add_cm, h + add_cm), got

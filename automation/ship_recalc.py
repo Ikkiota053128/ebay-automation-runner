@@ -75,7 +75,8 @@ for r in rows:
     out["付属品あり"] += 1
     old = int(float(r.get("出品時の海外送料(円)") or 0))
     new = judge.ship_fedex(w, bx, st)
-    if not new or new <= old:
+    lower_ok = sku in set(cfg.get("下げてもよい") or [])   # 数えすぎた品を直すとき（オーナーの指示の範囲で）
+    if not new or new == old or (new < old and not lower_ok):
         continue
     r2 = dict(r, **{"出品時の海外送料(円)": str(new)})
     fp_old, fp_new = floor_price(r, scfg), floor_price(r2, scfg)
