@@ -279,6 +279,9 @@ def main():
             if r["状態"] == "売れた" and not ok:
                 accident.append("%s（%s）\n  %s%s" % (r["SKU"], why, hand_links(r.get("タイトル")), alt_sources(r)))
             elif r["状態"] == "出品中" and not ok:
+                # 12/01 08:51 オーナー「OK」：確かな根拠の売り切れ（ページが無い・ページのデータ・楽天API・オークション終了/在庫がありません）は、件数の上限で止めない
+                r["_確か"] = bool(code in (404, 410) or "ページのデータ" in why or "楽天API" in why or
+                                (why == "ページに売り切れの表示" and code == 200 and re.search(r"このオークションは終了|在庫がありません", html or "")))
                 zero.append(r)
             elif r["状態"] == "在庫ゼロ" and ok:
                 back.append(r["SKU"])
@@ -345,10 +348,16 @@ def main():
     if zero:
         msg.append("在庫を0にする%s %d件：%s" % ("" if live else "案", len(zero), ", ".join(r["SKU"] for r in zero[:20])))
     if live and zero:
-        ok, why = usual_ok(NAME, len(zero))
-        if len(zero) > cap or not ok:
-            msg.append("止めました（上限 %d件 / %s）。多すぎるので人が確かめてください" % (cap, why))
-            zero = []
+        sure = [r for r in zero if r.get("_確か")]
+        weak = [r for r in zero if not r.get("_確か")]
+        ok, why = usual_ok(NAME, len(weak)) if weak else (True, "")
+        if weak and (len(weak) > cap or not ok):
+            msg.append("止めました（文字だけで売り切れ %d件・上限 %d件 / %s）。多すぎるので人が確かめてください：%s" % (
+                len(weak), cap, why, ", ".join(r["SKU"] for r in weak[:20])))
+            weak = []
+        if sure:
+            msg.append("確かな根拠で売り切れ %d件は、上限で止めずに0にします" % len(sure))
+        zero = sure + weak
         res = eb.bulk_update([{"sku": r["SKU"], "shipToLocationAvailability": {"quantity": 0}} for r in zero]) if zero else {}
         for r in zero:
             okp, body = res.get(r["SKU"], (False, {}))
