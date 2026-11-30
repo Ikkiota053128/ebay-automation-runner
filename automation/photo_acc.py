@@ -12,7 +12,9 @@ LABELS = [
     ("a camera bag", "bag"), ("a soft carrying case or pouch", "case"), ("a hard carrying case", "case"),
     ("a battery charger", "charger"), ("a rechargeable camera battery", "battery"), ("cables and cords", "cable"),
     ("an AC power adapter", "adapter"), ("a remote control", "remote"), ("a cardboard retail box", "box"),
-    ("a product box and packaging", "box"), ("a camera strap", "strap"), ("a tripod", "tripod"),
+    ("a product box and packaging", "box"),
+    ("a camera laid out with its retail box, manual, charger and cables", "full set"),
+    ("many accessories laid out together: charger, cables, strap and manual", "full set"), ("a camera strap", "strap"), ("a tripod", "tripod"),
     # 本体（付属品ではない）
     ("a camcorder", None), ("a digital camera", None), ("a film camera", None), ("a camera lens", None), ("a wristwatch", None),
     ("a guitar effects pedal", None), ("a fishing reel", None), ("headphones", None), ("a portable audio player", None),
@@ -39,7 +41,7 @@ def _img(url):
     return im
 
 
-BIG_ONLY = {"bag", "case", "box"}   # 出品の判定で使うのは、送料を大きく変える物（バッグ・ケース・箱）だけ（小物は見まちがいが多い）
+BIG_ONLY = {"bag", "case", "box", "full set"}   # 出品の判定で使うのは、送料を大きく変える物（バッグ・ケース・箱）だけ（小物は見まちがいが多い）
 
 
 def detect(urls, min_p=0.6, max_photos=12, only=None):   # 11/30 120品の試し：0.6 以上は箱・ケースの写真でほぼ当たり、0.45〜0.57 は見まちがいが混ざる
@@ -58,9 +60,16 @@ def detect(urls, min_p=0.6, max_photos=12, only=None):   # 11/30 120品の試し
             pr = m(**inp).logits_per_image.softmax(dim=1)[0].tolist()
         i = max(range(len(pr)), key=lambda j: pr[j])
         lab, ja = LABELS[i]
-        per.append({"写真": u, "いちばん近い": lab, "確からしさ": round(pr[i], 2)})
-        if ja and pr[i] >= min_p and ja not in found and (not only or ja in only):
-            found.append(ja)
+        # 同じ付属品の言葉の確からしさを足す（「箱と付属品を並べた写真」は、カメラと箱の両方に分かれるため）
+        sums = {}
+        for j, (_, w) in enumerate(LABELS):
+            if w:
+                sums[w] = sums.get(w, 0) + pr[j]
+        best = max(sums, key=sums.get)
+        per.append({"写真": u, "いちばん近い": lab, "確からしさ": round(pr[i], 2), "付属品の合計": {k: round(v, 2) for k, v in sorted(sums.items(), key=lambda x: -x[1])[:3]}})
+        for w, v in sums.items():
+            if v >= min_p and w not in found and (not only or w in only):
+                found.append(w)
     return {"付属品": found, "言葉": " ".join(found), "写真ごと": per}
 
 
@@ -91,7 +100,7 @@ if __name__ == "__main__":
         res = detect(urls, only=BIG_ONLY if os.environ.get("PHOTO_ACC_BIG", "1") == "1" else None)
         out["見た"] += 1
         row = {"SKU": r["SKU"], "タイトル": ((it.get("product") or {}).get("title") or "")[:70], "写真": len(urls), "付属品": res["付属品"],
-               "写真ごと": [(p.get("いちばん近い"), p.get("確からしさ")) for p in res["写真ごと"]]}
+               "写真ごと": [(p.get("いちばん近い"), p.get("確からしさ"), p.get("付属品の合計")) for p in res["写真ごと"]]}
         if res["付属品"] and isinstance(k, dict) and k.get("箱"):
             out["付属品あり"] += 1
             w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], "", en_text=res["言葉"])

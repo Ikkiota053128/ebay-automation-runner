@@ -102,6 +102,7 @@ ACC_PACK_EN = {   # 出品の英語（状態の説明の Included・タイトル
     "付属品": {"言葉": r"\b(charger|battery|batteries|cable|cord|adapter|strap|remote|tripod|hood|memory card|ear ?pieces?)\b",
              "1つごとg": 100, "2つ以上で足すcm": 3},
     "紙もの": {"言葉": r"\b(manual|instructions?|cd-?rom|software|warranty card)\b", "1つごとg": 80, "2つ以上で足すcm": 0},
+    "まとめて": {"言葉": r"\b(full set|complete set|full accessories)\b", "足すcm": 5, "足すg": 300},
 }
 # 同じ物の言い方をそろえる（日本語・英語）
 ACC_SAME = {"チャージャー": "充電器", "charger": "充電器", "電池パック": "バッテリー", "battery": "バッテリー", "batteries": "バッテリー",
