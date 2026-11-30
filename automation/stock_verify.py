@@ -42,7 +42,7 @@ for s in targets:
             m = sw.SOLD_TXT.search(text)
             row.update(データの在庫=av[:3], データの状態=st, 売り切れの文字=(text[max(0, m.start() - 30):m.end() + 30].replace("\n", " ") if m else ""),
                        購入の文字=bool(sw.CART_TXT.search(text)))
-        time.sleep(1.0)
+        time.sleep(float(os.environ.get("STOCK_VERIFY_WAIT", "6")))   # Yahoo!フリマは速く読むと 429 で断られる
     # 根拠の分け方
     g = row.get("根拠", "")
     if row["結果"] != "ない":
