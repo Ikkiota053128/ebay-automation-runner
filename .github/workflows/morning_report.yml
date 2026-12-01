@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: morning-report
   cancel-in-progress: false
@@ -25,6 +26,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 指揮役の見張り（12/01 13:12 オーナー「はい」：指揮役が動いていなければ動かす）
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/actions/workflows/conductor.yml/runs?per_page=5" -q '[.workflow_runs[]|select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending")]|length' || echo 1)
+          if [ "$n" = "0" ]; then gh api -X POST "repos/${{ github.repository }}/actions/workflows/conductor.yml/dispatches" -f ref=main && echo "指揮役を動かした"; else echo "指揮役は動いている"; fi || true
       - name: 朝の報告
         env:
           LEDGER_ROOT: ${{ github.workspace }}/data_repo

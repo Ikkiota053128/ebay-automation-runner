@@ -1,0 +1,26 @@
+# 指揮役（12/01 13:12 オーナー「はい」）：GitHub の定時実行が落ちた回を、決めた時刻どおりに動かす。
+# 公開リポジトリなので利用時間はかからない。秘密の情報は使わない（動かす権限だけ）。
+name: 指揮役
+on:
+  schedule:
+    - cron: "19 */6 * * *"   # 指揮役が止まっていたときの起こし直し（動いている間は後ろに並ぶだけ）
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: conductor
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 指揮役
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 automation/conductor.py
