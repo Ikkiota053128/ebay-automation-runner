@@ -36,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 - <<'PY' && gh workflow run stock_watch.yml -R "${{ github.repository }}" && echo "在庫の監視を動かした" || true
+          python3 - <<'PY' && gh api -X POST "repos/${{ github.repository }}/actions/workflows/stock_watch.yml/dispatches" -f ref=main && echo "在庫の監視を動かした" || true
           import json, sys, datetime as d
           try:
               t = json.load(open("data_repo/data/実行記録/在庫の監視.json"))["最後に動いた時刻JST"]
