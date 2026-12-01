@@ -15,6 +15,16 @@ NAME = "朝の報告"
 def main():
     mark_started(NAME)
     lines = ["【朝の報告】%s" % jst()]
+    # 12/01 09:09 オーナー「1〜4」：仕入れ先で売り切れなのに出品中の数を、いちばん上に（0 でなければ目立たせる）
+    try:
+        _st = load_json(os.path.join(ROOT, "data", "在庫の監視", "売り切れなのに出品中.json"), {})
+        _live = {r["SKU"] for r in read_ledger() if r.get("状態") == "出品中"}
+        _sk = [x for x in _st.get("SKU", []) if x in _live]
+        _sw = load_json(os.path.join(ROOT, "data", "実行記録", "在庫の監視.json"), {}).get("最後に動いた時刻JST", "")
+        lines.append(("🚨 仕入れ先で売り切れなのに出品中：%d品（%s）" % (len(_sk), ", ".join(_sk[:15]))) if _sk else "✅ 仕入れ先で売り切れなのに出品中：0品")
+        lines.append("　在庫の監視が最後に動いた時刻：%s JST" % (_sw or "不明"))
+    except Exception as e:
+        lines.append("売り切れなのに出品中を数えられなかった：%s" % str(e)[:100])
     # 1) 昨日（PT）の売れた件数
     today_pt = now().astimezone(PT).date()
     y = today_pt - dt.timedelta(days=1)

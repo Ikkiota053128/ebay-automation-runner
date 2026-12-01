@@ -245,6 +245,7 @@ def main():
     have = {r["SKU"] for r in rows}
     rows = [r for r in ledger if r["SKU"] in human and r["SKU"] not in have and is_target(r) and r.get("状態") in ("出品中", "在庫ゼロ", "売れた")] + rows
     unk = load_json(os.path.join(ROOT, "data", "在庫の監視", "読めない回数.json"), {})
+    nai = load_json(os.path.join(ROOT, "data", "在庫の監視", "ないの回数.json"), {})   # 12/01 09:09 オーナー「1〜4」：続けて「ない」と読んだ回数
     out = {"ある": [], "ない": [], "読めない": []}
     why_unk = {}
     zero, back, accident, gone404, alerts = [], [], [], [], []
@@ -273,6 +274,10 @@ def main():
                     alerts.append("読めない状態が3回続いた %s（%s）" % (r["SKU"], why))
         else:
             unk.pop(r["SKU"], None)
+            if ok:
+                nai.pop(r["SKU"], None)
+            else:
+                nai[r["SKU"]] = nai.get(r["SKU"], 0) + 1
             out["ある" if ok else "ない"].append(r["SKU"])
             if code in (404, 410):
                 gone404.append(r["SKU"])
@@ -281,13 +286,15 @@ def main():
             elif r["状態"] == "出品中" and not ok:
                 # 12/01 08:51 オーナー「OK」：確かな根拠の売り切れ（ページが無い・ページのデータ・楽天API・オークション終了/在庫がありません）は、件数の上限で止めない
                 r["_確か"] = bool(code in (404, 410) or "ページのデータ" in why or "楽天API" in why or
-                                (why == "ページに売り切れの表示" and code == 200 and re.search(r"このオークションは終了|在庫がありません", html or "")))
+                                (why == "ページに売り切れの表示" and code == 200 and re.search(r"このオークションは終了|在庫がありません", html or "")) or
+                                nai.get(r["SKU"], 0) >= 2)   # 12/01 09:09 オーナー「1〜4」：2回続けて「ない」も確か
                 zero.append(r)
             elif r["状態"] == "在庫ゼロ" and ok:
                 back.append(r["SKU"])
         if r["SKU"] not in human:
             time.sleep(gap)
     save_json(os.path.join(ROOT, "data", "在庫の監視", "読めない回数.json"), unk)
+    save_json(os.path.join(ROOT, "data", "在庫の監視", "ないの回数.json"), nai)
     if _sold_q:   # 見終わった売れた品は、売れたらすぐ見る の列から外す（メルカリ・ラクマの品は mercari_watch が外す）
         _seen = set(out["ある"]) | set(out["ない"])
         _q = load_json(_qp, {"待ち": []})
@@ -339,6 +346,7 @@ def main():
                 msg.append("予備の仕入れ先に付け替え%s %d品：%s" % ("" if live else "（案）", len(switched), ", ".join(x["SKU"] for x in switched[:10])))
         except Exception as e:
             msg.append("予備の仕入れ先を探せなかった：%s" % str(e)[:120])
+    zero_all = list(zero)
     cap = int(tt.get("1回に在庫ゼロにする上限_件", 20))
     done, bad = [], []
     if zero:
@@ -393,6 +401,23 @@ def main():
         save_ledger(done, ["状態"], NAME)
         # 11/26 22:39 オーナー「教科書通りやって」：個人の1点物（メルカリ・Yahoo!フリマ・ラクマ・ヤフオク）は在庫ゼロになったら終える（教科書 5章）
         one = [r for r in done if re.search(r"mercari|paypayfleamarket|auctions\.yahoo|fril\.jp", str(r.get("仕入元URL")))]
+        # 12/01 09:09 オーナー「1〜4」：1点物は、その場で終える（withdraw → 読み直して UNPUBLISHED → 台帳を「終了」）。できなかった品だけ取り下げの一覧へ
+        ended = []
+        for r in (one if live else []):
+            if not r.get("offerId"):
+                continue
+            try:
+                eb.withdraw(r["offerId"])
+                o = [x for x in eb.offers_of(r["SKU"]) if x.get("offerId") == r["offerId"]]
+                if o and o[0].get("status") == "UNPUBLISHED":
+                    ended.append({"SKU": r["SKU"], "状態": "終了", "メモ": ((r.get("メモ") or "") + "・%s 1点物が仕入れ先で売り切れ → 終えた（在庫の監視）" % jst())[:500]})
+            except EbayError:
+                pass
+        if ended:
+            save_ledger(ended, ["状態", "メモ"], NAME)
+            msg.append("1点物をその場で終えた %d品：%s" % (len(ended), ", ".join(x["SKU"] for x in ended[:10])))
+        _ended = {x["SKU"] for x in ended}
+        one = [r for r in one if r["SKU"] not in _ended]
         if one and live:
             wp = os.path.join(ROOT, "data", "判定", "取り下げ.json")
             w = load_json(wp, {"待ち": [], "済み": []})
@@ -406,6 +431,14 @@ def main():
                 e["本番"] = True
                 save_json(ep, e)
             msg.append("個人の1点物で在庫ゼロ → 終える一覧へ %d品：%s" % (len(one), ", ".join(r["SKU"] for r in one[:10])))
+    # 12/01 09:09 オーナー「1〜4」：仕入れ先で売り切れなのに出品中のまま残った品（止まった・失敗した）を残し、目立つ知らせを送る
+    _done = {r["SKU"] for r in done}
+    stuck = [r["SKU"] for r in zero_all if r["SKU"] not in _done]
+    stuck = sorted(set(stuck) | {s for s, _ in bad})
+    save_json(os.path.join(ROOT, "data", "在庫の監視", "売り切れなのに出品中.json"), {"時刻": jst(), "SKU": stuck})
+    if stuck and live:
+        notify("🚨【在庫の監視・要対応】仕入れ先で売り切れなのに出品中 %d品（このまま売れるとキャンセル＝取引不良）：%s\n→ Claude に「売り切れなのに出品中を直して」と伝えてください" % (
+            len(stuck), ", ".join(stuck[:30])))
     save_json(os.path.join(ROOT, "data", "在庫の監視", now().strftime("%Y%m%d_%H%M") + ".json"),
               {"時刻": jst(), "本番": live, "ある": out["ある"], "ない": out["ない"], "読めない": out["読めない"],
                "在庫を0にした": [r["SKU"] for r in done], "失敗": bad, "戻った": back, "事故": accident, "読めない理由": why_unk})

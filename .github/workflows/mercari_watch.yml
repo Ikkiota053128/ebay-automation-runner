@@ -8,6 +8,7 @@ on:
     - cron: "27 * * * *"   # 1時間おき（11/29 06:59 オーナー「在庫の見回りはできるだけ多めにして」）
 permissions:
   contents: read
+  actions: write
 jobs:
   run:
     # 11/29 07:32 オーナー「案1と2をやって」：3本に分けて同時に見る（別のマシン・同じ速さ）
@@ -30,6 +31,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 在庫の監視の見張り（12/01 09:09 オーナー「1〜4」：3時間以上動いていなければ動かす）
+        if: ${{ matrix.shard == 0 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY' && gh workflow run stock_watch.yml -R "${{ github.repository }}" && echo "在庫の監視を動かした" || true
+          import json, sys, datetime as d
+          try:
+              t = json.load(open("data_repo/data/実行記録/在庫の監視.json"))["最後に動いた時刻JST"]
+              age = (d.datetime.utcnow() + d.timedelta(hours=9) - d.datetime.strptime(t, "%Y-%m-%d %H:%M")).total_seconds() / 3600
+          except Exception:
+              age = 99
+          print("在庫の監視は %.1f 時間前" % age)
+          sys.exit(0 if age > 3 else 1)
+          PY
       - name: 出品中のタイトルの直し
         env:
           LEDGER_ROOT: ${{ github.workspace }}/data_repo
