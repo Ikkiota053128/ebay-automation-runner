@@ -263,6 +263,10 @@ def main():
         elif r["SKU"] not in human:
             time.sleep(1.5)   # 楽天APIの節度（1.5秒に1回）
         r["最後に仕入元を確認した日時"] = jst()
+        # 12/02 19:19 オーナー「なぜ在庫がなくなれば、あなたが判断して在庫ゼロにしない？毎回私の指示はいらない!教科書通リ」：
+        # 楽天で商品が3回続けて見つからない（商品コードが無い・店＋型番・店の新着でも無い）品は、消えた＝売り切れとして在庫0にする（人に聞かない）
+        if ok is None and "見つからない" in why and "rakuten" in str(r.get("仕入元URL")) and unk.get(r["SKU"], 0) + 1 >= 3:
+            ok, why = False, "楽天API：%d回続けて見つからない（商品が消えた）" % (unk.get(r["SKU"], 0) + 1)
         if ok is None:
             unk[r["SKU"]] = unk.get(r["SKU"], 0) + 1
             out["読めない"].append(r["SKU"])
