@@ -181,11 +181,24 @@ def main():
     live_models = [mkey(model_of(r.get("タイトル"))) for r in led if r.get("状態") == "出品中" and r.get("タイトル")]
     live_models = [m for m in live_models if m]
     done, bad, skip, results, rows = [], [], [], [], []
+    jt = timetable("判定と出品") or {}
+    hard_cap = float(jt.get("出さない売値の上限_ドル", 1000))
+    soft_cap = float(jt.get("今出す売値の上限_ドル", 0) or 0)
     for it in queue[:cap]:
         pl = it["payload"]
         if kind_of((pl.get("ledger") or {}).get("src", ""), cfg) not in ("A", "B", "C") or "mercari" in (pl.get("ledger") or {}).get("src", ""):   # 在庫の監視が見られない仕入元（フリマなど）は出さない
             skip.append((pl.get("sku"), "仕入元がA・C以外（GASで出品し直す）"))
             results.append({"sku": pl.get("sku"), "error": "差し戻し：仕入元がフリマ・その他の店なので、GitHubの在庫の監視が見られない。GASで出品し直す"})
+            continue
+        # 12/02 19:12：判定と出品と同じ売値の線を、この道（GASからの待ち）にも当てる（11/20 7:44「今後は1000以上の商品出品しないで」・12/01 18:11「高額商品は出品控えて以前と同じ」）
+        pr = float(pl.get("price") or 0)
+        if pr > hard_cap:
+            skip.append((pl.get("sku"), "売値 $%.2f が $%d を超える（出さない）" % (pr, hard_cap)))
+            if live:
+                results.append({"sku": pl.get("sku"), "error": "見送り：売値 $%.2f が $%d を超える（オーナーの決めごとで出さない）" % (pr, hard_cap)})
+            continue
+        if soft_cap and pr > soft_cap:
+            skip.append((pl.get("sku"), "売値 $%.2f が $%d を超える（後回し・待ちのまま残す）" % (pr, soft_cap)))
             continue
         mk = model_in(pl)
         dup = next((m for m in live_models if same_model(mk, m)), None) if mk else None
