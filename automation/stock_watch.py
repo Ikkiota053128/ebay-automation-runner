@@ -401,10 +401,13 @@ def main():
         msg.append("あなたが見た仕入元の答えを取り込んだ：%d件" % len(hfiles))
     # 台帳：確認日時（全部）と状態（0にできた品だけ）
     save_ledger(rows, ["最後に仕入元を確認した日時"], NAME)
-    if done:
-        save_ledger(done, ["状態"], NAME)
+    _badset = {sku for sku, _ in bad}
+    _bad_rows = [r for r in zero if r["SKU"] in _badset]   # 12/02 19:21：在庫0を eBay に断られた1点物も、終える（在庫0にできないまま出品中に残さない）
+    if done or _bad_rows:
+        if done:
+            save_ledger(done, ["状態"], NAME)
         # 11/26 22:39 オーナー「教科書通りやって」：個人の1点物（メルカリ・Yahoo!フリマ・ラクマ・ヤフオク）は在庫ゼロになったら終える（教科書 5章）
-        one = [r for r in done if re.search(r"mercari|paypayfleamarket|auctions\.yahoo|fril\.jp", str(r.get("仕入元URL")))]
+        one = [r for r in done + _bad_rows if re.search(r"mercari|paypayfleamarket|auctions\.yahoo|fril\.jp", str(r.get("仕入元URL")))]
         # 12/01 09:09 オーナー「1〜4」：1点物は、その場で終える（withdraw → 読み直して UNPUBLISHED → 台帳を「終了」）。できなかった品だけ取り下げの一覧へ
         ended = []
         for r in (one if live else []):
