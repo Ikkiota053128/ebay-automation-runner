@@ -21,7 +21,10 @@ for r in rows:
             raise EbayError(0, {"raw": "フロアより下なので下げない"})
         _, o = eb.call("GET", "/sell/inventory/v1/offer/" + r["offerId"])
         old = num(o["pricingSummary"]["price"]["value"])
-        if old is not None and price >= old:
+        up = bool(w.get("上げる"))   # 12/02 19:10 オーナー「教科書どおりやって！」：最低利益の線を下回る品を、最低利益の値段まで上げる（14章）
+        if up and old is not None and price <= old:
+            raise EbayError(0, {"raw": "今の値段 $%.2f より高くない（もう上がっている）" % old})
+        if not up and old is not None and price >= old:
             raise EbayError(0, {"raw": "今の値段 $%.2f より安くない" % old})
         if old is not None and price < old * 0.7:   # 11/24 06:48 オーナー「至急1〜4やって」：1回で30%より大きい値下げはしない
             raise EbayError(0, {"raw": "大きすぎる値下げ（$%.2f → $%.2f）なので止めた" % (old, price)})
