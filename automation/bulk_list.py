@@ -11,6 +11,8 @@ from common import (ROOT, Ebay, EbayError, err_text, num, now, jst, settings, ti
 from stock_watch import kind_of
 from price_adjust import model_of
 import re
+import judge
+from judge_list_rules import BIKE, HEAVY, LIGHT
 
 
 def mkey(s):
@@ -189,6 +191,21 @@ def main():
         if kind_of((pl.get("ledger") or {}).get("src", ""), cfg) not in ("A", "B", "C") or "mercari" in (pl.get("ledger") or {}).get("src", ""):   # 在庫の監視が見られない仕入元（フリマなど）は出さない
             skip.append((pl.get("sku"), "仕入元がA・C以外（GASで出品し直す）"))
             results.append({"sku": pl.get("sku"), "error": "差し戻し：仕入元がフリマ・その他の店なので、GitHubの在庫の監視が見られない。GASで出品し直す"})
+            continue
+        # 12/03 17:38 オーナー「なぜまたデカ重系出品する？」：判定と出品と同じ見送りの決まりを、この道（GASからの待ち）にも当てる
+        _txt = " ".join([str(pl.get("title") or "")] + [str(v) for v in (pl.get("ledger") or {}).values()][:40])
+        _why = None
+        if judge.RULE_OUT.search(judge.plain(_txt)) or re.search(r"PlayStation|Nintendo|Xbox|Game ?Boy|Pokemon|Pok\u00e9mon|Console", _txt, re.I):
+            _why = "キャラクター・ゲーム・限定品（決めごとA）"
+        elif BIKE.search(_txt) or re.search(r"Bicycle|Bike|Crankset|Derailleur|Cassette Sprocket|Dura-?Ace|Ultegra|Tiagra|Deore", _txt, re.I):
+            _why = "自転車の部品"
+        elif (HEAVY.search(_txt) or re.search(r"Synthesizer|Sound Module|Amplifier|\bAmp\b|Speaker|Subwoofer|Receiver|Turntable|Record Player|Tuner|Mixer|Car Audio|Cassette Deck|\bDeck\b|Rack|Component", _txt, re.I)) \
+                and not (LIGHT.search(_txt) or re.search(r"Portable|Walkman|Headphone|Earphone|Effects? Pedal|Boutique|volca|Bluetooth Speaker", _txt, re.I)):
+            _why = "大きい・重い品（11/28 10:44 オーナー「デカ重そうな商品出品やめて」）"
+        if _why:
+            skip.append((pl.get("sku"), _why))
+            if live:
+                results.append({"sku": pl.get("sku"), "error": "見送り：" + _why})
             continue
         # 12/02 19:12：判定と出品と同じ売値の線を、この道（GASからの待ち）にも当てる（11/20 7:44「今後は1000以上の商品出品しないで」・12/01 18:11「高額商品は出品控えて以前と同じ」）
         pr = float(pl.get("price") or 0)
