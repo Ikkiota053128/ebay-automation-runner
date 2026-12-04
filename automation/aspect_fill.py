@@ -162,6 +162,15 @@ for r in rows:
                     continue
                 ac = m.get("aspectConstraint") or {}
                 mode = ac.get("aspectMode")
+                # 1品ずつ売っているので、数の項目は本当の値で入れる（12/05 08:25 オーナー「すべて埋めて！」）
+                if name == "Unit Quantity":
+                    na_add[name] = ["1"]
+                    continue
+                if name == "Unit Type":
+                    v = pick("Unit", m)
+                    if v:
+                        na_add[name] = v
+                    continue
                 # 決まった形の項目（数・日付・FCC ID・保証の年数など）は NA を受け付けないので入れない
                 if (ac.get("aspectDataType") not in (None, "STRING", "STRING_ARRAY")) or ac.get("aspectFormat") \
                         or re.search(r"FCC ID|Durability Guarantee|Warranty|MPN|UPC|EAN|ISBN|Model Year|Year", name, re.I):
