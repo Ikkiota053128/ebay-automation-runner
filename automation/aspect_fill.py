@@ -5,6 +5,9 @@
   選べる値が決まっている項目（SELECTION_ONLY）は、その一覧にある値だけを入れる。
 - 空いている項目と「Does not apply」の項目だけを埋める。入っている値は変えない。
 - data/判定/項目の直し.json：{"本番": false, "件数": 20}。本番 false の間はドライラン（前と後を記録するだけ）。
+- 12/05 07:57 オーナー「出品中の商品できるだけこのように埋めて！すべての出品中の商品！」（Pokémon の出品の例：分からない項目も NA で埋まっている）：
+  設定の「空欄をNAで埋める」が true のときは、本当の値を入れたあと、まだ空いている項目を「Does not apply」で埋める
+  （自由に書ける項目と、選べる値に Does not apply/NA がある項目だけ。うその値は入れない）。済んだ品は「NA_日時」。
 - 結果は data/判定/項目の直し_結果.json。保存（PUT）のあと読み直して確かめる（10章 3）。"""
 import json, os, re, sys, time, unicodedata, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -115,7 +118,11 @@ for r in rows:
     if sku in set(cfg.get("除く") or []):   # カテゴリのまちがいの品は、カテゴリを直してから
         continue
     d0 = done.get(sku, {})
-    if d0.get("直した日時") or d0.get("失敗", 0) >= 2 or (d0.get("足すものなし") and live):
+    NA = bool(cfg.get("空欄をNAで埋める"))
+    if NA:
+        if d0.get("NA_日時") or d0.get("NA_失敗", 0) >= 2:
+            continue
+    elif d0.get("直した日時") or d0.get("失敗", 0) >= 2 or (d0.get("足すものなし") and live):
         continue
     out["見た"] += 1
     try:
@@ -147,11 +154,27 @@ for r in rows:
             v = pick(fx[name], m)
             if v:
                 add[name] = v
+        na_add = {}
+        if NA:
+            NAW = ("does not apply", "not applicable", "n/a", "na")
+            for name, m in meta.items():
+                if name in add or [v for v in (asp.get(name) or []) if v]:
+                    continue
+                mode = (m.get("aspectConstraint") or {}).get("aspectMode")
+                vals = [v.get("localizedValue") for v in (m.get("aspectValues") or [])]
+                if mode == "SELECTION_ONLY":
+                    hit = next((v for v in vals if v and v.lower() in NAW), None)
+                    if hit:
+                        na_add[name] = [hit]
+                else:
+                    na_add[name] = ["Does not apply"]
+            add.update(na_add)
         if not add:
-            done[sku] = dict(d0, 足すものなし=True, 見た日時=jst())
+            done[sku] = dict(d0, 足すものなし=True, 見た日時=jst(), **({"NA_日時": jst()} if NA and live else {}))
             continue
         if not live:
-            out["予定"].append({"SKU": sku, "カテゴリ": cat, "タイトル": title, "足す": add,
+            out["予定"].append({"SKU": sku, "カテゴリ": cat, "タイトル": title, "足す": {k: v for k, v in add.items() if k not in na_add},
+                              "NAで埋める": sorted(na_add),
                               "今の項目の数": len([1 for v in asp.values() if v and v != ["Does not apply"]])})
             continue
         asp.update(add)
@@ -165,10 +188,10 @@ for r in rows:
         chk = (eb.inventory_item(sku).get("product") or {}).get("aspects") or {}
         if not all(chk.get(k) for k in add):
             raise EbayError(0, {"raw": "読み直したら項目が入っていない"})
-        done[sku] = {"直した日時": jst(), "足した": add}
+        done[sku] = dict(d0, 直した日時=d0.get("直した日時") or jst(), 足した=add, **({"NA_日時": jst()} if NA else {}))
         out["直した"].append({"SKU": sku, "足した": add})
     except EbayError as e:
-        done[sku] = dict(d0, 失敗=d0.get("失敗", 0) + 1)
+        done[sku] = dict(d0, 失敗=d0.get("失敗", 0) + 1, **({"NA_失敗": d0.get("NA_失敗", 0) + 1} if cfg.get("空欄をNAで埋める") else {}))
         out["失敗"].append({"SKU": sku, "エラー": err_text(e)[:300]})
 if live:
     save_json(P, cfg)
