@@ -160,7 +160,12 @@ for r in rows:
             for name, m in meta.items():
                 if name in add or [v for v in (asp.get(name) or []) if v]:
                     continue
-                mode = (m.get("aspectConstraint") or {}).get("aspectMode")
+                ac = m.get("aspectConstraint") or {}
+                mode = ac.get("aspectMode")
+                # 決まった形の項目（数・日付・FCC ID・保証の年数など）は NA を受け付けないので入れない
+                if (ac.get("aspectDataType") not in (None, "STRING", "STRING_ARRAY")) or ac.get("aspectFormat") \
+                        or re.search(r"FCC ID|Durability Guarantee|Warranty|MPN|UPC|EAN|ISBN|Model Year|Year", name, re.I):
+                    continue
                 vals = [v.get("localizedValue") for v in (m.get("aspectValues") or [])]
                 if mode == "SELECTION_ONLY":
                     hit = next((v for v in vals if v and v.lower() in NAW), None)
@@ -184,7 +189,17 @@ for r in rows:
             pw.pop("weight", None)
             if not pw.get("dimensions") or not all(float(pw["dimensions"].get(k) or 0) > 0 for k in ("length", "width", "height")):
                 body.pop("packageWeightAndSize", None)
-        eb.call("PUT", "/sell/inventory/v1/inventory_item/" + urllib.parse.quote(sku, safe=""), body, headers=CL)
+        for _try in range(4):   # NA を受け付けない項目があれば、その項目の NA だけ外して送り直す
+            try:
+                eb.call("PUT", "/sell/inventory/v1/inventory_item/" + urllib.parse.quote(sku, safe=""), body, headers=CL)
+                break
+            except EbayError as e:
+                msg = err_text(e)
+                bad = [k for k in na_add if k in msg]
+                if not bad or _try == 3:
+                    raise
+                for k in bad:
+                    na_add.pop(k, None); add.pop(k, None); asp.pop(k, None)
         chk = (eb.inventory_item(sku).get("product") or {}).get("aspects") or {}
         if not all(chk.get(k) for k in add):
             raise EbayError(0, {"raw": "読み直したら項目が入っていない"})
