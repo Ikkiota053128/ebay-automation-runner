@@ -123,6 +123,10 @@ def main():
             break
         sku = r["SKU"]
         d0 = done.get(sku, {})
+        # 12/05 08:29 オーナー「OK」：NA で埋めた欄を競合の本当の値に置きかえるため、前に見た品をもう1回見る（「やり直し」の印ごとに1回）
+        _redo = cfg.get("やり直し")
+        if _redo and d0.get("やり直し") != _redo and d0.get("失敗", 0) < 2:
+            d0 = {"やり直し": _redo, "前": {k: v for k, v in d0.items() if k in ("直した日時", "足した")}}
         if d0.get("直した日時") or d0.get("失敗", 0) >= 2 or (live and d0.get("足すものなし")):
             continue
         out["見た"] += 1
@@ -252,7 +256,7 @@ def main():
             chk = eb.inventory_item(sku).get("product") or {}
             if chk.get("title") != new_t or not all((chk.get("aspects") or {}).get(k) for k in add):
                 raise EbayError(0, {"raw": "読み直したら入っていない"})
-            done[sku] = {"直した日時": jst(), "足した": add, "タイトル": plan["タイトル"]}
+            done[sku] = dict(d0, 直した日時=jst(), 足した=add, タイトル=plan["タイトル"])
             out["直した"].append(plan)
             if new_t != title and sku in by:
                 by[sku]["タイトル"] = new_t
