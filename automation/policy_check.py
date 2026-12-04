@@ -15,6 +15,7 @@ try:
             "発送日数": (fp.get("handlingTime") or {}).get("value"),
             "含む": [x.get("regionName") for x in stl.get("regionIncluded", []) or []],
             "外す_数": len(stl.get("regionExcluded", []) or []),
+            "外す_一覧": [x.get("regionName") for x in stl.get("regionExcluded", []) or []],
             "外す_US": any(x.get("regionName") in ("US", "United States") for x in stl.get("regionExcluded", []) or []),
             "配送": [{"国内/国際": o.get("optionType"), "方法": [(s.get("shippingServiceCode"), (s.get("shippingCost") or {}).get("value"),
                      [x.get("regionName") for x in ((s.get("shipToLocations") or {}).get("regionIncluded") or [])]) for s in o.get("shippingServices", [])]}
