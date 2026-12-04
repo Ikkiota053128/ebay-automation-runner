@@ -14,11 +14,14 @@ for s in [x for x in os.environ.get("PROBE_SKU", "").split(",") if x]:
     except EbayError as e:
         row["オファーのエラー"] = err_text(e)[:500]
     try:
-        row["在庫"] = (eb.inventory_item(s).get("availability") or {})
+        _it = eb.inventory_item(s)
+        row["在庫"] = (_it.get("availability") or {})
+        row["在庫の項目"] = ((_it.get("product") or {}).get("aspects") or {})
     except EbayError as e:
         row["在庫のエラー"] = err_text(e)[:500]
     if r.get("eBayの出品ID"):
-        x = eb.trading("GetItem", "<ItemID>%s</ItemID>" % r["eBayの出品ID"])
+        x = eb.trading("GetItem", "<ItemID>%s</ItemID><IncludeItemSpecifics>true</IncludeItemSpecifics>" % r["eBayの出品ID"])
+        row["出品の項目"] = dict(re.findall(r"<NameValueList><Name>([^<]*)</Name><Value>([^<]*)</Value>", x))
         g = lambda t: (re.search(r"<%s>([^<]*)</%s>" % (t, t), x) or [None, ""])[1]
         row["出品"] = {k: g(k) for k in ("Ack", "ListingStatus", "Quantity", "QuantitySold", "SKU", "EndTime", "ShortMessage")}
     out["品"].append(row)
