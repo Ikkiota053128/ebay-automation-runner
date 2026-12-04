@@ -25,7 +25,10 @@ cnt = collections.Counter()
 for r in [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId")][:600]:
     try:
         _, o = eb.call("GET", "/sell/inventory/v1/offer/%s" % r["offerId"])
-        cnt[str((o.get("listingPolicies") or {}).get("fulfillmentPolicyId"))] += 1
+        k = str((o.get("listingPolicies") or {}).get("fulfillmentPolicyId"))
+        cnt[k] += 1
+        if k == "None":
+            out.setdefault("ポリシーなし", []).append({"SKU": r["SKU"], "status": o.get("status"), "lp": o.get("listingPolicies")})
     except EbayError as e:
         cnt["読めない"] += 1
 out["使われ方"] = dict(cnt)
