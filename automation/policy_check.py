@@ -28,7 +28,13 @@ for r in [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("
         k = str((o.get("listingPolicies") or {}).get("fulfillmentPolicyId"))
         cnt[k] += 1
         if k == "None":
-            out.setdefault("ポリシーなし", []).append({"SKU": r["SKU"], "status": o.get("status"), "lp": o.get("listingPolicies")})
+            import re as _re
+            x = eb.trading("GetItem", "<ItemID>%s</ItemID><DetailLevel>ReturnAll</DetailLevel>" % r.get("eBayの出品ID", "")) if r.get("eBayの出品ID") else ""
+            out.setdefault("ポリシーなし", []).append({"SKU": r["SKU"], "送る先": _re.findall(r"<ShipToLocations>([^<]+)</ShipToLocations>", x)[:5],
+                "外す": [e for e in _re.findall(r"<ExcludeShipToLocation>([^<]+)</ExcludeShipToLocation>", x) if e in ("US", "Americas", "North America")],
+                "国際の配送": _re.findall(r"<InternationalShippingServiceOption>.*?<ShippingService>([^<]+)</ShippingService>", x, _re.S)[:3],
+                "国内の配送": _re.findall(r"<ShippingServiceOptions>.*?<ShippingService>([^<]+)</ShippingService>", x, _re.S)[:3],
+                "状態": (_re.search(r"<ListingStatus>([^<]+)</ListingStatus>", x) or [None, ""])[1]})
     except EbayError as e:
         cnt["読めない"] += 1
 out["使われ方"] = dict(cnt)
