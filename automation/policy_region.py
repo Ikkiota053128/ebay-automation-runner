@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import Ebay, EbayError, err_text, jst, save_json, ROOT
 PID = "327189638011"
 ADD = [x.strip() for x in os.environ.get("ADD_COUNTRIES", "DE,IT,ES").split(",") if x.strip()]
+INTL = os.environ.get("INTL_SERVICE", "").strip()   # 12/04 19:24 オーナー「アメリカはそのままでほかのくにはFDXはっそうにして！」
 NEW_EX = [x.strip() for x in os.environ.get("EXCLUDE_ADD", "").split(",") if x.strip()]   # 地域を外したあと、その中で送らない国を1つずつ外す
 eb = Ebay()
 out = {"時刻": jst(), "ポリシー": PID, "足す": ADD}
@@ -19,6 +20,13 @@ try:
     keep += [{"regionName": c, "regionType": "COUNTRY"} for c in NEW_EX if c not in have]
     stl["regionExcluded"] = keep
     fp["shipToLocations"] = stl
+    if INTL:
+        for o in fp.get("shippingOptions") or []:
+            if o.get("optionType") == "INTERNATIONAL":
+                for sv in o.get("shippingServices") or []:
+                    out.setdefault("前の国際の便", []).append(sv.get("shippingServiceCode"))
+                    sv["shippingServiceCode"] = INTL
+                    sv.pop("shippingCarrierCode", None)
     for k in ("fulfillmentPolicyId", "warnings"):
         fp.pop(k, None)
     eb.call("PUT", "/sell/account/v1/fulfillment_policy/" + PID, fp)
@@ -26,6 +34,10 @@ try:
     ex2 = [x.get("regionName") for x in (fp2.get("shipToLocations") or {}).get("regionExcluded") or []]
     out["後の外す数"] = len(ex2)
     out["まだ外れている"] = [c for c in ADD if c in ex2]
+    _sv = [(o.get("optionType"), sv.get("shippingServiceCode")) for o in fp2.get("shippingOptions") or [] for sv in o.get("shippingServices") or []]
+    out["後の便"] = _sv
+    if INTL and not all(c == INTL for t, c in _sv if t == "INTERNATIONAL"):
+        out.setdefault("まだ外れている", []).append("国際の便が変わっていない")
     out["外せていない国"] = [c for c in NEW_EX if c not in ex2]
     out["US外し"] = any(c in ex2 for c in ("US", "United States"))
     out["結果"] = "成功" if not out["まだ外れている"] and not out["US外し"] and not out["外せていない国"] else "確かめが合わない"
