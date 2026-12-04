@@ -7,6 +7,8 @@ on:
     inputs:
       sku:
         default: "DE,IT,ES"
+      ex:
+        default: ""
 permissions:
   contents: write
 concurrency:
@@ -34,6 +36,7 @@ jobs:
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
           EBAY_REFRESH_TOKEN: ${{ secrets.EBAY_REFRESH_TOKEN }}
           ADD_COUNTRIES: ${{ inputs.sku }}
+          EXCLUDE_ADD: ${{ inputs.ex }}
           RAKUTEN_APP_ID: ${{ secrets.RAKUTEN_APP_ID }}
           RAKUTEN_ACCESS_KEY: ${{ secrets.RAKUTEN_ACCESS_KEY }}
           RAKUTEN_RELAY_URL: ${{ secrets.RAKUTEN_RELAY_URL }}
