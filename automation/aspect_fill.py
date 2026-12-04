@@ -155,6 +155,11 @@ for r in rows:
             if v:
                 add[name] = v
         na_add = {}
+        # 12/05 08:43 オーナー「Brand・Modelここも確認して！」：MPN が空か NA で、Model に本当の値があれば、MPN は Model と同じ型番（本当の値）
+        _mdl = [v for v in (asp.get("Model") or []) if v and v.lower() not in ("does not apply", "na", "n/a")]
+        if NA and "MPN" in meta and _mdl and "MPN" not in add and \
+                not [v for v in (asp.get("MPN") or []) if v and v.lower() not in ("does not apply", "na", "n/a")]:
+            add["MPN"] = _mdl[:1]
         if NA:
             NAW = ("does not apply", "not applicable", "n/a", "na")
             for name, m in meta.items():
