@@ -158,7 +158,9 @@ for r in rows:
         if NA:
             NAW = ("does not apply", "not applicable", "n/a", "na")
             for name, m in meta.items():
-                if name in add or [v for v in (asp.get(name) or []) if v]:
+                if name in add:
+                    continue
+                if [v for v in (asp.get(name) or []) if v] and not (name in ("Unit Quantity", "Unit Type") and asp.get(name) == ["Does not apply"]):
                     continue
                 ac = m.get("aspectConstraint") or {}
                 mode = ac.get("aspectMode")
