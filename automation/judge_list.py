@@ -164,6 +164,7 @@ BIKE_MODEL = re.compile(r"(BR|RD|FD|ST|FC|CS|WH|SL|PD|BL|SM|HB|FH|CN|BB|SG|MT)-?
 HEAVY = re.compile(r"カーオーディオ|カーナビ|カーステ|カーアンプ|パワーアンプ|プリメイン|アンプ|スピーカー|サブウーファー|ウーファー|ウーハー|レコードプレーヤー|ターンテーブル|"
                    r"カセットデッキ|デッキ|コンポ|レシーバー|チューナー|CDプレーヤー|CDプレイヤー|DVDプレーヤー|ブルーレイ|シンセサイザー|キーボード|電子ピアノ|ミキサー|"
                    r"1DIN|2DIN|１DIN|２DIN|car audio|amplifier|subwoofer|speakers?\b|turntable|receiver|cassette deck|synthesizer|keyboard", re.I)
+from judge_list_rules import BIG_ALWAYS  # 12/05 06:04 オーナー「出品しないで！」（ラジカセ）
 LIGHT = re.compile(r"ポータブル|ウォークマン|walkman|portable|ヘッドホンアンプ|ポタアン|イヤホン|ヘッドホン|ミニキーボード|volca|リズムマシン|エフェクター|ペダル|"
                    r"ワイヤレススピーカー|bluetoothスピーカー|ポケット|小型|カメラ|レンズ|時計", re.I)
 DIGI = re.compile(r"デジタルカメラ|デジカメ|コンパクトカメラ|コンデジ|ミラーレス|Cyber-?shot|COOLPIX|IXY|PowerShot|FinePix|LUMIX|EXILIM|CAMEDIA|Optio|Caplio|digital camera", re.I)
@@ -628,7 +629,7 @@ def main():
             r.update(結論="見送り", 理由="キャラクター・ゲーム・限定品（決めごとA）")
         elif BIKE.search(c["title"] or "") or (re.search(r"シマノ|shimano", c["title"] or "", re.I) and BIKE_MODEL.match(c["型番"] or "")):
             r.update(結論="見送り", 理由="自転車の部品（11/23 19:07・11/28 11:44 の決めごと。店に合わない）")
-        elif tt.get("大きい重い品を出さない", True) and HEAVY.search(c["title"] or "") and not LIGHT.search(c["title"] or ""):
+        elif tt.get("大きい重い品を出さない", True) and (BIG_ALWAYS.search(c["title"] or "") or (HEAVY.search(c["title"] or "") and not LIGHT.search(c["title"] or ""))):
             r.update(結論="見送り", 理由="大きい・重い品（11/28 10:44 オーナー「デカ重そうな商品出品やめて」）")
         elif ip_bad(c["title"]):
             r.update(結論="見送り", 理由="規約のリスクの言葉（%s）" % ip_bad(c["title"]))

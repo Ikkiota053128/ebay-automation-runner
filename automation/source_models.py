@@ -51,7 +51,7 @@ for x in seen:
     if judge.RULE_OUT.search(t):
         out["外した"]["決めごとA"] += 1
         continue
-    if JUNK.search(t) or BOOK.search(t) or BIG.search(t) or PARTS.search(t) or (HEAVY.search(t) and not LIGHT.search(t)):
+    if JUNK.search(t) or BOOK.search(t) or BIG.search(t) or PARTS.search(t) or BIG_ALWAYS.search(t) or (HEAVY.search(t) and not LIGHT.search(t)):
         out["外した"]["付属品・ジャンク・本・大きい品"] += 1
         continue
     g = fs.guess_model(t)
