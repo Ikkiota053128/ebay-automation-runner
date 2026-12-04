@@ -28,6 +28,11 @@ pick_max = int(tt.get("1回に選ぶ上限_件", 15))
 i0 = int(st.get("i", 0)) % max(1, len(models))
 todo = [m for m in (models[i0:] + models[:i0]) if re.sub(r"[^A-Z0-9]", "", m["model"].upper()) not in listed][:n]
 st["i"] = (i0 + n) % max(1, len(models))
+# 12/04 21:23 オーナー「明日これを中心に自動リサーチして！」：売れた型番を毎回先頭で探す（期限まで・出品中の型番は外す）
+from sold_first import put_first
+from flea_sweep import compile_models as _cm
+todo, _ns = put_first(todo, _cm, skip=lambda m: re.sub(r"[^A-Z0-9]", "", m["model"].upper()) in listed)
+todo = todo[:max(n, _ns)]
 out = {"時刻": jst(), "検索": 0, "一覧の品": 0, "選んだ": [], "止めた": ""}
 q = {c["id"]: c for c in load_json(QP, [])}
 now_t = time.time()

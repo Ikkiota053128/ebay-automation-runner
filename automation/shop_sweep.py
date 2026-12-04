@@ -166,6 +166,13 @@ def main():
         first = [m for m in models if re.sub(r"[^0-9A-Z]", "", str(m.get("model", "")).upper()) in pk]
         todo = first + [m for m in todo if m not in first][:max(0, per - len(first))]
         print("先に見る型番", len(first))
+    # 12/04 21:23 オーナー「明日これを中心に自動リサーチして！」：売れた型番を毎回先頭で見る（期限まで）
+    from sold_first import put_first
+    _lm = [x for x in locals().get("lm", [])] if "lm" in locals() else []
+    todo, _ns = put_first(todo, compile_models, skip=lambda m: any(same_model(mkey(m["model"]), x) for x in _lm))
+    todo = todo[:max(per, _ns)]
+    if _ns:
+        print("売れた型番を先に見る", _ns)
     seen_p = os.path.join(ROOT, "data", "店の地引網", "見た品.json")
     seen = {k: v for k, v in load_json(seen_p, {}).items() if v >= (now().timestamp() - 14 * 86400)}
     t_end = time.time() + 60 * float(tt.get("時間の上限_分", 20)) - 60

@@ -591,6 +591,9 @@ def main():
     # 11/28 07:49 オーナー「日本にしかない時計、カメラを中心に出品して！日本らしい商品!」：日本らしい品・時計・カメラを先に判定する
     SELLER_MODELS = {mkey(a.get("model")) for a in load_json(os.path.join(ROOT, "data", "型番リスト", "追加.json"), []) if "お手本セラー" in str(a.get("なぜ"))}
 
+    from sold_first import sold_keys as _sk
+    SOLD_MODELS = {mkey(x) for x in _sk()}
+
     def jp_score(c):
         t = c.get("title") or ""
         sc = 0
@@ -603,6 +606,9 @@ def main():
             sc -= 4
         if WORKING.search(t + " " + str(c.get("desc") or "")):
             sc -= 2
+        # 12/04 21:23 オーナー「明日これを中心に…直近30日に売れた商品！」：売れた型番をいちばん先に
+        if mkey(c.get("型番") or "") in SOLD_MODELS:
+            sc -= 10
         return sc
     todo = sorted(best.values(), key=lambda c: (not c.get("_approved"), jp_score(c)))[: int(tt.get("1回に判定する上限_件", 40))]
     n_list = int(tt.get("1回の出品の上限_件", 20))
