@@ -120,7 +120,7 @@ for r in rows:
     d0 = done.get(sku, {})
     NA = bool(cfg.get("空欄をNAで埋める"))
     if NA:
-        if d0.get("NA_日時") or d0.get("NA_失敗", 0) >= 2:
+        if (d0.get("NA_日時") and d0.get("NA_版", 1) >= int(cfg.get("NA_版", 1))) or d0.get("NA_失敗", 0) >= 2:
             continue
     elif d0.get("直した日時") or d0.get("失敗", 0) >= 2 or (d0.get("足すものなし") and live):
         continue
@@ -174,8 +174,9 @@ for r in rows:
                         na_add[name] = v
                     continue
                 # 決まった形の項目（数・日付・FCC ID・保証の年数など）は NA を受け付けないので入れない
-                if (ac.get("aspectDataType") not in (None, "STRING", "STRING_ARRAY")) or ac.get("aspectFormat") \
-                        or re.search(r"FCC ID|Durability Guarantee|Warranty|MPN|UPC|EAN|ISBN|Model Year|Year", name, re.I):
+                # 12/05 08:40 オーナー「すべて埋めて！上記の写真みたいに！」：重さ・大きさ・年なども NA で埋める
+                # （eBay が NA を断る FCC ID・Durability Guarantee と、商品コードの欄だけ入れない。ほかに断られた欄は送り直しで外す）
+                if re.search(r"FCC ID|Durability Guarantee|^MPN$|UPC|EAN|ISBN", name, re.I):
                     continue
                 vals = [v.get("localizedValue") for v in (m.get("aspectValues") or [])]
                 if mode == "SELECTION_ONLY":
@@ -186,7 +187,7 @@ for r in rows:
                     na_add[name] = ["Does not apply"]
             add.update(na_add)
         if not add:
-            done[sku] = dict(d0, 足すものなし=True, 見た日時=jst(), **({"NA_日時": jst()} if NA and live else {}))
+            done[sku] = dict(d0, 足すものなし=True, 見た日時=jst(), **({"NA_日時": jst(), "NA_版": int(cfg.get("NA_版", 1))} if NA and live else {}))
             continue
         if not live:
             out["予定"].append({"SKU": sku, "カテゴリ": cat, "タイトル": title, "足す": {k: v for k, v in add.items() if k not in na_add},
@@ -214,7 +215,7 @@ for r in rows:
         chk = (eb.inventory_item(sku).get("product") or {}).get("aspects") or {}
         if not all(chk.get(k) for k in add):
             raise EbayError(0, {"raw": "読み直したら項目が入っていない"})
-        done[sku] = dict(d0, 直した日時=d0.get("直した日時") or jst(), 足した=add, **({"NA_日時": jst()} if NA else {}))
+        done[sku] = dict(d0, 直した日時=d0.get("直した日時") or jst(), 足した=add, **({"NA_日時": jst(), "NA_版": int(cfg.get("NA_版", 1))} if NA else {}))
         out["直した"].append({"SKU": sku, "足した": add})
     except EbayError as e:
         done[sku] = dict(d0, 失敗=d0.get("失敗", 0) + 1, **({"NA_失敗": d0.get("NA_失敗", 0) + 1} if cfg.get("空欄をNAで埋める") else {}))
