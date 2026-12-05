@@ -14,7 +14,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -52,6 +52,7 @@ jobs:
           rc=0
           python3 automation/judge_list.py > "data_repo/data/ログ/judge_list.log" 2>&1 || rc=$?
           echo "終わり（コード $rc）。中身はデータ置き場の data/ログ/judge_list.log"
+          AF_NEW=1 AF_MIN=6 python3 automation/aspect_fill.py > "data_repo/data/ログ/aspect_fill_new.log" 2>&1 || echo "項目の直し（出したばかりの品）は失敗（次の回にもう一度）"
           exit $rc
       - name: 台帳と記録をデータ置き場に保存
         if: always()

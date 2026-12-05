@@ -134,6 +134,17 @@ t_end = time.time() + 60 * float(cfg.get("時間の上限_分", 22))
 n_max = int(cfg.get("件数", 20))
 meta_cache = {}
 rows = [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId") and not r["SKU"].startswith("STK-")]
+# 12/05 21:59 オーナー「これから出品する商品も出品商品詳細全て記入して！」：
+# 判定と出品・一括の出品のすぐあとに、出したばかりの品（出品日が今日か昨日）だけを本番・NAありで埋める（AF_NEW=1）
+if os.environ.get("AF_NEW"):
+    import datetime as _dt
+    _d0 = (_dt.datetime.utcnow() + _dt.timedelta(hours=9)).date()
+    _days = {str(_d0), str(_d0 - _dt.timedelta(days=1))}
+    rows = [r for r in rows if (r.get("出品日") or "")[:10] in _days]
+    live = True
+    cfg = dict(cfg, 本番=True, 空欄をNAで埋める=True)
+    t_end = time.time() + 60 * float(os.environ.get("AF_MIN", 6))
+    n_max = 100
 for r in rows:
     if time.time() > t_end:
         out["時間切れ"] = True

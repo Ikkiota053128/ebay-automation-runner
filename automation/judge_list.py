@@ -354,8 +354,7 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
                 raise RuntimeError("色が商品名から分からない（ヘッドホンは色が必ず要る）")
             return cs.pop()
         return v
-    asp = [["Brand", brand], ["Model", model]] + [[k, aval(k)] for k in kind["項目"]] + \
-          [["Shipping Method", "FedEx International Connect Plus (tracked)"]]
+    asp = [["Brand", brand], ["Model", model]] + [[k, aval(k)] for k in kind["項目"]]   # 12/05 21:04 古い発送の欄は入れない
     # 11/25 07:22 オーナー「今後出品する際80字ギリギリタイトルにして！ちゃんと教科書通り進めて！これは、ルールブックに入れて！絶対変えないで」：
     # 教科書の形のまま、項目の値と仕入れ先の商品名の本当の言葉だけで80文字に近づける（title_fill.fill）
     if tt_title.get("教科書のタイトル"):

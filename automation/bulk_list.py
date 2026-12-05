@@ -99,6 +99,8 @@ def build(pl, loc):
         return None, None, "必須の入力が無い：" + "・".join(miss)
     aspects = {}
     for k, v in pl.get("aspects") or []:
+        if str(k).lower() == "shipping method":   # 12/05 21:04 オーナー「はい」：古い発送の欄は入れない
+            continue
         aspects.setdefault(k, [])
         if v not in aspects[k]:
             aspects[k].append(v)
