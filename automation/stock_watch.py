@@ -449,6 +449,29 @@ def main():
     save_json(os.path.join(ROOT, "data", "在庫の監視", now().strftime("%Y%m%d_%H%M") + ".json"),
               {"時刻": jst(), "本番": live, "ある": out["ある"], "ない": out["ない"], "読めない": out["読めない"],
                "在庫を0にした": [r["SKU"] for r in done], "失敗": bad, "戻った": back, "事故": accident, "読めない理由": why_unk})
+    # 12/05 09:44 オーナー（24章）：12時間以上仕入れ先を確かめられていない出品中の品を、新しく増えた品だけ知らせる
+    try:
+        import datetime as _d2
+        _n2 = _d2.datetime.now(_d2.timezone(_d2.timedelta(hours=9))).replace(tzinfo=None)
+        _old = []
+        for r2 in read_ledger():
+            if r2.get("状態") != "出品中" or str(r2.get("SKU", "")).startswith("STK-"):
+                continue
+            try:
+                _t2 = _d2.datetime.strptime((r2.get("最後に仕入元を確認した日時") or "")[:16].replace("/", "-"), "%Y-%m-%d %H:%M")
+            except Exception:
+                _t2 = None
+            if not _t2 or (_n2 - _t2).total_seconds() > 12 * 3600:
+                _old.append(r2["SKU"])
+        _np = os.path.join(ROOT, "data", "在庫の監視", "確かめられていない.json")
+        _prev = set((load_json(_np, {}) or {}).get("知らせた", []))
+        _new = [x for x in _old if x not in _prev]
+        save_json(_np, {"時刻": jst(), "SKU": _old, "知らせた": sorted(_prev & set(_old) | set(_new))})
+        if _new and live:
+            notify("⚠️【在庫の監視】12時間以上、仕入れ先を確かめられていない出品中の品 %d品（新しく %d品）：%s\n→ 売れると在庫切れのキャンセルのおそれ。手で確かめるか、Claude に伝えてください" % (
+                len(_old), len(_new), ", ".join(_new[:30])))
+    except Exception as e:
+        print("確かめられていない品を数えられなかった", str(e)[:150])
     # 11/26 22:44 オーナー「在庫確認は、仕入れ先ごとしっかり毎日確認して！」：仕入れ先ごとに、最後に在庫を見てからの時間を毎回知らせる
     try:
         import collections, datetime as _d

@@ -25,6 +25,25 @@ def main():
         lines.append("　在庫の監視が最後に動いた時刻：%s JST" % (_sw or "不明"))
     except Exception as e:
         lines.append("売り切れなのに出品中を数えられなかった：%s" % str(e)[:100])
+    # 12/05 09:44 オーナー「毎日できる限りたくさん在庫管理して！」（24章）：24時間以内に仕入れ先を確かめた品の数と、確かめられていない品
+    try:
+        _now = now().astimezone(JST).replace(tzinfo=None)
+        _act = [r for r in read_ledger() if r.get("状態") == "出品中" and not str(r.get("SKU", "")).startswith("STK-")]
+        _ok, _ng = 0, []
+        for r in _act:
+            try:
+                _t = dt.datetime.strptime((r.get("最後に仕入元を確認した日時") or "")[:16].replace("/", "-"), "%Y-%m-%d %H:%M")
+            except Exception:
+                _t = None
+            if _t and (_now - _t).total_seconds() <= 86400:
+                _ok += 1
+            else:
+                _ng.append(r["SKU"])
+        lines.append("%s 出品中 %d品のうち、24時間以内に仕入れ先を確かめた品：%d品" % ("✅" if not _ng else "⚠️", len(_act), _ok))
+        if _ng:
+            lines.append("　確かめられていない品 %d品：%s" % (len(_ng), ", ".join(_ng[:20])))
+    except Exception as e:
+        lines.append("確かめた品を数えられなかった：%s" % str(e)[:100])
     # 1) 昨日（PT）の売れた件数
     today_pt = now().astimezone(PT).date()
     y = today_pt - dt.timedelta(days=1)

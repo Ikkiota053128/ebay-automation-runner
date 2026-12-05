@@ -4,7 +4,7 @@
 name: 在庫の監視
 on:
   schedule:
-    - cron: "23 */2 * * *"
+    - cron: "23 * * * *"   # 12/05 09:44 オーナー「毎日できる限りたくさん在庫管理して！」：1時間おき
   workflow_dispatch:
 permissions:
   contents: read

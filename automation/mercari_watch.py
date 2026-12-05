@@ -113,6 +113,21 @@ if rows:
                         txt = pg.inner_text("body")[:30000]
                     except Exception:
                         pass
+                    # 12/05：それでも画面が重なったままの品（GMC-001174 が 12/01 から読めない）は、日本を選んだあとページを開き直す
+                    if "別の地域の商品を閲覧しています" in txt and "購入手続きへ" not in txt:
+                        try:
+                            pg.goto(url, wait_until="domcontentloaded", timeout=45000)
+                            pg.wait_for_timeout(9000)
+                            for lab in ("日本", "続ける"):
+                                try:
+                                    pg.get_by_text(lab, exact=True).first.click(timeout=4000)
+                                    pg.wait_for_timeout(2500)
+                                except Exception:
+                                    pass
+                            pg.wait_for_timeout(5000)
+                            txt = pg.inner_text("body")[:30000]
+                        except Exception:
+                            pass
             except Exception as e:
                 out["読めない"].append({"SKU": r["SKU"], "理由": str(e)[:150]})
                 continue
