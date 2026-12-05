@@ -84,6 +84,23 @@ def facts(title, model, src_name, src):
         f["Film Format"] = "35mm"
     if model and model.lower() not in ("does not apply", "n/a", "na", "unknown") and re.search(r"\d", model) and not re.match(r"(?i)gen\s*\d", model):
         f["MPN"] = model
+    # 12/05 21:04 オーナー「はい」：はい／いいえの欄を本当の値で。どの品も改造・手作り・店の保証は無い
+    for k in ("Customized", "Modified Item", "Handmade", "Seller Warranty"):
+        f[k] = "No"
+    # 箱・保証書・説明書は仕入れ先に書いてあるときだけ（「なし・無し・欠品・本体のみ」は No）
+    only = re.search(r"本体のみ|本体だけ|body only", t_all, re.I)
+    for k, rx in (("With Original Box/Packaging", r"元箱|外箱|化粧箱|箱"), ("With Papers", r"保証書|ギャランティ"), ("With Manual/Booklet", r"取扱説明書|取説|説明書|マニュアル")):
+        neg = re.search(r"(%s)[\s:：はがもの]{0,3}(なし|無し|ナシ|ありません|ございません|欠品|無)" % rx, t_all)
+        pos = None if neg else (re.search(r"(%s)[\s:：はがもの]{0,3}(あり|有り|付き|付属|つき|付|同梱)" % rx, t_all) or
+                                re.search(r"(付属品|付属|内容物|同梱物?|セット内容)[^。\n]{0,40}?(%s)" % rx, t_all))
+        if neg or (only and not pos):
+            f[k] = "No"
+        elif pos:
+            f[k] = "Yes"
+    if re.search(r"日本製|made in japan|国産", t_all, re.I):
+        f["Country of Origin"] = "Japan"
+    elif re.search(r"中国製|made in china", t_all, re.I):
+        f["Country of Origin"] = "China"
     return f
 
 
@@ -201,6 +218,7 @@ for r in rows:
                     na_add[name] = ["Does not apply"]
             add.update(na_add)
         _bad0 = [k for k in list(asp) if re.search(r"FCC ID|Durability Guarantee", k, re.I) and asp.get(k) == ["Does not apply"]]
+        _bad0 += [k for k in list(asp) if k.lower() == "shipping method"]   # 12/05 21:04 オーナー「はい」：前の GAS の古い発送の欄は消す
         for k in _bad0:   # eBay が NA を断る欄に NA が入っていたら外す（12/05 の1回目のまちがい）
             asp.pop(k, None)
         if _bad0 and not add:
