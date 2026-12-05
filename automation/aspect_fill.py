@@ -64,12 +64,21 @@ def facts(title, model, src_name, src):
         feats.append("Water Resistant")
     if re.search(r"Bluetooth|ブルートゥース", t_all, re.I):
         feats.append("Bluetooth")
+    if re.search(r"クロノグラフ|chronograph", t_name, re.I):   # 12/05 20:31 オーナー「商品詳細すべてNAでうめない？」
+        feats.append("Chronograph")
     if feats:
         f["Features"] = feats
     if re.search(r"Bluetooth|ブルートゥース", t_all, re.I):
         f["Connectivity"] = "Bluetooth"
     elif re.search(r"ワイヤレス|wireless", t_name, re.I):
         f["Connectivity"] = "Wireless"
+    # 12/05 20:31：男女は商品名にはっきり書いてあるときだけ（Men's・メンズ／Women's・Ladies・レディース／Unisex・ユニセックス）
+    if re.search(r"\bmen'?s\b|メンズ|紳士", t_name, re.I) and not re.search(r"women|ladies|レディース|婦人", t_name, re.I):
+        f["Department"] = "Men"
+    elif re.search(r"women'?s|ladies|レディース|婦人", t_name, re.I) and not re.search(r"\bmen'?s\b|メンズ", t_name, re.I):
+        f["Department"] = "Women"
+    elif re.search(r"unisex|ユニセックス|男女兼用", t_name, re.I):
+        f["Department"] = "Unisex Adult"
     # ズーム・画素数・液晶の大きさは、説明文のほかの数字を拾ってまちがえることがあるので入れない（ドライランで分かった）
     if re.search(r"フィルムカメラ|film camera|35mm", t_all, re.I):
         f["Film Format"] = "35mm"

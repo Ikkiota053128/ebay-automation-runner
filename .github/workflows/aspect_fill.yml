@@ -4,6 +4,8 @@
 name: 項目の直し
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "53 */2 * * *"   # 12/05 20:31 オーナー「商品詳細すべてNAでうめない？」：新しく出した品も2時間以内に埋める（日本時間 奇数時の53分）
 permissions:
   contents: read
 concurrency:
