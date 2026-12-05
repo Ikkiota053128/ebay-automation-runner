@@ -15,7 +15,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -48,6 +48,8 @@ jobs:
           python3 automation/aspect_fill.py > "data_repo/data/ログ/finish_aspect.log" 2>&1 || rc=$?
           set_live data_repo/data/判定/競合で埋める.json '{"本番": true, "件数": 1000, "時間の上限_分": 25}'
           python3 automation/comp_fill.py > "data_repo/data/ログ/finish_comp.log" 2>&1 || rc=$?
+          set_live data_repo/data/判定/自分で足す欄.json '{"本番": true, "件数": 1000, "時間の上限_分": 20}'
+          python3 automation/custom_fill.py > "data_repo/data/ログ/finish_custom.log" 2>&1 || rc=$?
           set_live data_repo/data/判定/タイトルを埋める.json '{"本番": true, "件数": 1000, "やり直す": true}'
           python3 automation/title_fill.py > "data_repo/data/ログ/finish_title.log" 2>&1 || rc=$?
           echo "終わり（コード $rc）。中身はデータ置き場の data/ログ/finish_*.log"
