@@ -104,6 +104,9 @@ def rakuten_stock(url, title=""):
         if not it:
             tried.append("店＋型番・店の新着でも見つからない")
     if not it:
+        # 12/05 09:51 オーナー「仕入先が読めないから在庫ゼロにするのはやめて！」：APIがエラーを返した回は「見つからない」と数えない（読めないだけ）
+        if any(("HTTP" in x or "エラー" in x or "error" in x.lower()) for x in tried):
+            return None, "楽天APIが読めない（エラー）／" + "・".join(tried)[:120]
         return None, "楽天APIで商品が見つからない（消えた可能性）／" + "・".join(tried)[:120]
     return (True, "在庫あり（楽天API）") if int(it.get("availability") or 0) == 1 else (False, "売り切れ（楽天API）")
 
@@ -249,7 +252,10 @@ def main():
     out = {"ある": [], "ない": [], "読めない": []}
     why_unk = {}
     zero, back, accident, gone404, alerts = [], [], [], [], []
-    for r in rows:
+    # 12/05 09:51 オーナー「仕入先が読めない場合は、読めるまで何度もやって！」：読めなかった品は、同じ回の中で最大2回まで読み直す（20秒あけて）
+    _queue, _try_no, _retry = list(rows), 0, []
+    while _queue:
+      for r in _queue:
         if time.time() > t_end:
             break
         code = None
@@ -262,7 +268,11 @@ def main():
             ok, why = judge(code, html)
         elif r["SKU"] not in human:
             time.sleep(1.5)   # 楽天APIの節度（1.5秒に1回）
-        r["最後に仕入元を確認した日時"] = jst()
+        if ok is None and _try_no < 2 and "見つからない" not in why and time.time() < t_end - 60:
+            _retry.append(r)   # 読めない → この回の最後にもう一度読む（数えない）
+            continue
+        if ok is not None:   # 12/05：読めなかった品は「確かめた」にしない（確かめられていない品として知らせる）
+            r["最後に仕入元を確認した日時"] = jst()
         # 12/02 19:19 オーナー「なぜ在庫がなくなれば、あなたが判断して在庫ゼロにしない？毎回私の指示はいらない!教科書通リ」：
         # 楽天で商品が3回続けて見つからない（商品コードが無い・店＋型番・店の新着でも無い）品は、消えた＝売り切れとして在庫0にする（人に聞かない）
         if ok is None and "見つからない" in why and "rakuten" in str(r.get("仕入元URL")) and unk.get(r["SKU"], 0) + 1 >= 3:
@@ -297,6 +307,10 @@ def main():
                 back.append(r["SKU"])
         if r["SKU"] not in human:
             time.sleep(gap)
+      _queue, _retry = _retry, []
+      _try_no += 1
+      if _queue:
+          time.sleep(20)
     save_json(os.path.join(ROOT, "data", "在庫の監視", "読めない回数.json"), unk)
     save_json(os.path.join(ROOT, "data", "在庫の監視", "ないの回数.json"), nai)
     if _sold_q:   # 見終わった売れた品は、売れたらすぐ見る の列から外す（メルカリ・ラクマの品は mercari_watch が外す）
@@ -449,6 +463,32 @@ def main():
     save_json(os.path.join(ROOT, "data", "在庫の監視", now().strftime("%Y%m%d_%H%M") + ".json"),
               {"時刻": jst(), "本番": live, "ある": out["ある"], "ない": out["ない"], "読めない": out["読めない"],
                "在庫を0にした": [r["SKU"] for r in done], "失敗": bad, "戻った": back, "事故": accident, "読めない理由": why_unk})
+    # 12/05 09:51 オーナー「今後は私の指示なしで自動で終了して！」：offerId の無い出品中の品（古い出品・自動化で在庫を見られない品）は、
+    # Trading API の EndFixedPriceItem で終える（GetItem で終了を確かめてから台帳を終了）
+    if live:
+        try:
+            _ends = [r2 for r2 in read_ledger() if r2.get("状態") == "出品中" and not r2.get("offerId") and r2.get("eBayの出品ID")
+                     and not str(r2.get("SKU", "")).startswith("STK-")]
+            _ended, _endbad = [], []
+            for r2 in _ends[:30]:
+                try:
+                    eb.trading("EndFixedPriceItem", "<ItemID>%s</ItemID><EndingReason>NotAvailable</EndingReason>" % r2["eBayの出品ID"])
+                    _g = eb.trading("GetItem", "<ItemID>%s</ItemID>" % r2["eBayの出品ID"])
+                    if re.search(r"<ListingStatus>(Completed|Ended)</ListingStatus>", _g):
+                        r2["状態"] = "終了"
+                        r2["メモ"] = (r2.get("メモ") or "") + "・%s 在庫を見られない古い出品なので終えた（24章）" % jst()
+                        _ended.append(r2)
+                    else:
+                        _endbad.append(r2["SKU"])
+                except EbayError as e:
+                    _endbad.append("%s（%s）" % (r2["SKU"], err_text(e)[:120]))
+            if _ended:
+                save_ledger(_ended, ["状態", "メモ"], "在庫を見られない古い出品を終えた")
+            if _ended or _endbad:
+                notify("【在庫の監視】在庫を見られない古い出品（offerId なし）を終えた %d品：%s%s" % (
+                    len(_ended), ", ".join(r2["SKU"] for r2 in _ended[:20]), ("\n終えられない：" + ", ".join(_endbad[:10])) if _endbad else ""))
+        except Exception as e:
+            print("古い出品を終えられなかった", str(e)[:150])
     # 12/05 09:44 オーナー（24章）：12時間以上仕入れ先を確かめられていない出品中の品を、新しく増えた品だけ知らせる
     try:
         import datetime as _d2

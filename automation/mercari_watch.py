@@ -129,7 +129,10 @@ if rows:
                         except Exception:
                             pass
             except Exception as e:
-                out["読めない"].append({"SKU": r["SKU"], "理由": str(e)[:150]})
+                if not r.get("_再"):   # 12/05 09:51 オーナー「読めるまで何度もやって！」：読めない品は、この回の最後にもう一度見る
+                    r["_再"] = True; rows.append(r)
+                else:
+                    out["読めない"].append({"SKU": r["SKU"], "理由": str(e)[:150]})
                 continue
             if re.search(r"ロボットではありません|captcha|アクセスが集中|アクセスを制限|しばらくしてから", txt, re.I):
                 out["止めた"] = "ロボットの確認・アクセス制限の画面（%s）" % r["SKU"]
@@ -148,7 +151,10 @@ if rows:
                 elif all(re.search(r"OutOfStock|SoldOut", a, re.I) for a in _av):
                     res = "ない"
                 else:
-                    out["読めない"].append({"SKU": r["SKU"], "理由": "ラクマ：データの在庫が分からない %s" % _av[:2]})
+                    if not r.get("_再"):   # 12/05 09:51 オーナー「読めるまで何度もやって！」：読めない品は、この回の最後にもう一度見る
+                        r["_再"] = True; rows.append(r)
+                    else:
+                        out["読めない"].append({"SKU": r["SKU"], "理由": "ラクマ：データの在庫が分からない %s" % _av[:2]})
                     continue
             elif "fril.jp" in url:   # ラクマ：売り切れは「SOLD OUT」、販売中は「購入に進む」（11/24 09:04 の試し）
                 if re.search(r"SOLD ?OUT", txt[:4000]) or re.search(r"削除されました|ページが見つかりません|ページは見つかりませんでした|存在しません", txt):
@@ -158,14 +164,20 @@ if rows:
                 elif "購入に進む" in txt:
                     res = "ある"
                 else:
-                    out["読めない"].append({"SKU": r["SKU"], "理由": "ラクマ：印が無い：" + txt[:120].replace("\n", " ")})
+                    if not r.get("_再"):   # 12/05 09:51 オーナー「読めるまで何度もやって！」：読めない品は、この回の最後にもう一度見る
+                        r["_再"] = True; rows.append(r)
+                    else:
+                        out["読めない"].append({"SKU": r["SKU"], "理由": "ラクマ：印が無い：" + txt[:120].replace("\n", " ")})
                     continue
             elif re.search(r"売り切れました|削除されています|ページが見つかりません|見つかりませんでした", txt):
                 res = "ない"
             elif "購入手続きへ" in txt:
                 res = "ある"
             else:
-                out["読めない"].append({"SKU": r["SKU"], "理由": "印が無い：" + txt[:80].replace("\n", " ")})
+                if not r.get("_再"):   # 12/05 09:51 オーナー「読めるまで何度もやって！」：読めない品は、この回の最後にもう一度見る
+                    r["_再"] = True; rows.append(r)
+                else:
+                    out["読めない"].append({"SKU": r["SKU"], "理由": "印が無い：" + txt[:80].replace("\n", " ")})
                 continue
             out[res].append(r["SKU"])
             if res == "ある" and r["SKU"] not in descs:   # 11/30 07:43 オーナー「全てやって！」：付属品を送料に入れるため、説明文を残す（1品1回）
