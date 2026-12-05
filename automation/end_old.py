@@ -1,44 +1,35 @@
-"""offerId の無い（Trading API で出した）出品を終える（手で動かす）。
-11/26 22:39 オーナー「教科書通りやって」：在庫ゼロの個人の1点物のうち、offerId が無くて withdraw できない品を EndFixedPriceItem で終える。
-- data/判定/終える_旧出品.json：{"本番": false, "SKU": [...]}。台帳の eBayの出品ID を終え、台帳を「終了」に。もう終わっている品も「終了」に。
-- 結果は data/判定/終える_旧出品_結果.json。"""
-import os, re, sys, time
+"""offerId の無い古い出品（GAS・Trading API で出した品）を Trading API の EndFixedPriceItem で終える（手で動かす）。
+12/05 09:46 オーナー「なぜここ読めない？」：offerId が無い品は自動化（在庫の監視・取り下げ）が扱えず、12/01 に終えると決めた7品が出品中のまま残っていた。
+- 対象：END_SKU（カンマ区切り）。台帳で「出品中」・offerId が無い・eBayの出品ID がある品だけ。
+- 終えたあと GetItem で ListingStatus が Completed/Ended になったのを確かめてから、台帳を「終了」にする（5章）。"""
+import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger, save_ledger
+from common import Ebay, EbayError, err_text, jst, read_ledger, save_ledger, notify
 
-P = os.path.join(ROOT, "data", "判定", "終える_旧出品.json")
-cfg = load_json(P, {"本番": False, "SKU": []})
-live = bool(cfg.get("本番"))
-by = {r["SKU"]: r for r in read_ledger()}
+skus = [s for s in os.environ.get("END_SKU", "").split(",") if s]
+rows = [r for r in read_ledger() if r["SKU"] in skus and r.get("状態") == "出品中" and not r.get("offerId") and r.get("eBayの出品ID")]
 eb = Ebay()
-out = {"時刻": jst(), "本番": live, "終えた": [], "もう終わっていた": [], "予定": [], "失敗": []}
-rows = []
-for sku in cfg.get("SKU") or []:
-    r = by.get(sku)
-    if not r or not r.get("eBayの出品ID"):
-        out["失敗"].append({"SKU": sku, "エラー": "台帳に出品IDが無い"})
-        continue
-    if not live:
-        out["予定"].append(sku)
-        continue
+done, bad = [], []
+for r in rows:
+    iid = r["eBayの出品ID"]
     try:
-        x = eb.trading("EndFixedPriceItem", "<ItemID>%s</ItemID><EndingReason>NotAvailable</EndingReason>" % r["eBayの出品ID"])
-        ack = (re.search(r"<Ack>(\w+)</Ack>", x) or [None, ""])[1]
-        if ack in ("Success", "Warning"):
-            out["終えた"].append(sku)
-        elif re.search(r"already been closed|has ended|already ended", x, re.I):
-            out["もう終わっていた"].append(sku)
+        x = eb.trading("EndFixedPriceItem", "<ItemID>%s</ItemID><EndingReason>NotAvailable</EndingReason>" % iid)
+        ack = (re.search(r"<Ack>([^<]*)</Ack>", x) or [None, ""])[1]
+        msg = (re.search(r"<LongMessage>([^<]*)</LongMessage>", x) or [None, ""])[1]
+        g = eb.trading("GetItem", "<ItemID>%s</ItemID>" % iid)
+        st = (re.search(r"<ListingStatus>([^<]*)</ListingStatus>", g) or [None, ""])[1]
+        if st in ("Completed", "Ended"):
+            r["状態"] = "終了"
+            r["メモ"] = (r.get("メモ") or "") + "・%s 古い出品を EndFixedPriceItem で終えた（12/05 09:46）" % jst()
+            done.append(r)
         else:
-            raise RuntimeError("・".join(re.findall(r"<LongMessage>([^<]*)</LongMessage>", x))[:300])
-        rows.append({"SKU": sku, "状態": "終了", "メモ": ((r.get("メモ") or "") + "・%s 在庫ゼロの個人の1点物なので終えた（教科書 5章）" % jst())[:500]})
-    except (EbayError, RuntimeError) as e:
-        out["失敗"].append({"SKU": sku, "エラー": err_text(e)[:300] if isinstance(e, EbayError) else str(e)})
-    time.sleep(0.5)
-if rows:
-    save_ledger(rows, ["状態", "メモ"], "旧出品を終える")
-if live:
-    cfg["本番"] = False
-    cfg["SKU"] = [s for s in cfg.get("SKU") or [] if s not in {x["SKU"] for x in rows}]
-    save_json(P, cfg)
-save_json(os.path.join(ROOT, "data", "判定", "終える_旧出品_結果.json"), out)
-print("本番" if live else "ドライラン", "終えた", len(out["終えた"]), "もう終わっていた", len(out["もう終わっていた"]), "予定", len(out["予定"]), "失敗", len(out["失敗"]))
+            bad.append((r["SKU"], "Ack %s・ListingStatus %s・%s" % (ack, st, msg[:300])))
+    except EbayError as e:
+        bad.append((r["SKU"], err_text(e)[:300]))
+if done:
+    save_ledger(done, ["状態", "メモ"], "古い出品を終えた")
+out = "【古い出品を終える】%s 対象 %d品・終えた %d品・失敗 %d品" % (jst(), len(rows), len(done), len(bad))
+out += "".join("\n失敗 %s：%s" % b for b in bad[:10])
+print(out)
+notify(out)
+sys.exit(1 if bad else 0)
