@@ -4,6 +4,7 @@
   2品以上・3分の2以上が同じ値のものだけを足す（NA・Unknown・See description は足さない）。
 - 品ごとにちがう欄（色・状態・箱・付属品・年など comp_fill.SKIP_ASPECT）と、送料・返品・出品者のメモ・動作などの欄は足さない。
 - 今ある欄・値は変えない。1品の欄は合わせて45個まで（eBay の上限）。
+- 12/05 20:41 オーナー「意味ないかはやってみて決める！」：競合2品以上が使っている欄で値が分からないものは「Does not apply」で足す（NAも足す true）。
 - data/判定/自分で足す欄.json：{"本番": false, "件数": 20, "時間の上限_分": 25}。本番 false はドライラン。
 - 結果：data/判定/自分で足す欄_結果.json。保存（PUT）のあと読み直して確かめる。"""
 import collections, os, re, sys, time, urllib.parse
@@ -16,6 +17,7 @@ RP = os.path.join(ROOT, "data", "判定", "自分で足す欄_結果.json")
 NG_NAME = re.compile(r"ship|return|seller|note|payment|handling|test|work|function|grade|rank|cosmetic|condition|item number|sku|listing|"
                      r"non-domestic|bundle|modified|prop 65|warranty|guarantee|fcc|price|offer|location|dispatch|feedback|"
                      r"japan|import|export|duty|tax|restock|authentic|genuine|rare|limited|edition|collect|gift|^type$", re.I)
+NA_TRY = True
 NG_VAL = re.compile(r"does not apply|^n/?a$|unknown|see (description|photo|picture)|^none$|^-$|^yes$|^no$|japan|tested|working|excellent|mint|"
                     r"good|used|new|rare|limited|free|ship", re.I)
 
@@ -34,6 +36,8 @@ def main():
     out = {"時刻": jst(), "本番": live, "直した": [], "予定": [], "失敗": [], "見た": 0}
     t_end = time.time() + 60 * float(cfg.get("時間の上限_分", 25))
     n_max = int(cfg.get("件数", 20))
+    global NA_TRY
+    NA_TRY = bool(cfg.get("NAも足す", True))
     meta_cache = {}
     for r in rows:
         if r.get("状態") != "出品中" or not r.get("offerId") or r["SKU"].startswith("STK-"):
@@ -90,11 +94,16 @@ def main():
                     vals[k].append(v)
                 time.sleep(0.3)
             add = {}
+            na_add = {}
             room = 45 - len(asp)
             for key, lists in sorted(vals.items(), key=lambda kv: -len(kv[1])):
                 if room <= 0:
                     break
-                if key in meta or key in have or comp_fill.SKIP_ASPECT.search(key) or NG_NAME.search(key) or len(names[key]) > 40:
+                if key in meta or key in have or NG_NAME.search(key) or len(names[key]) > 40:
+                    continue
+                if comp_fill.SKIP_ASPECT.search(key):   # 品ごとにちがう欄は本当の値を入れず、試しのときだけ NA
+                    if NA_TRY and len(lists) >= 2 and not re.search(r"country|region|unit|brand|model|mpn|upc|ean|isbn", key):
+                        na_add[names[key]] = ["Does not apply"]
                     continue
                 cnt = collections.Counter()
                 orig = {}
@@ -103,9 +112,15 @@ def main():
                         cnt[v.lower()] += 1
                         orig.setdefault(v.lower(), v)
                 (top, n), = cnt.most_common(1)
-                if n < 2 or n * 3 < len(lists) * 2 or NG_VAL.search(top) or len(top) > 65:
-                    continue   # 2品以上・3分の2以上が同じ値だけ
-                add[names[key]] = [orig[top]]
+                if n >= 2 and n * 3 >= len(lists) * 2 and not NG_VAL.search(top) and len(top) <= 65:
+                    add[names[key]] = [orig[top]]   # 2品以上・3分の2以上が同じ値＝本当の値
+                    room -= 1
+                elif NA_TRY and len(lists) >= 2:
+                    na_add[names[key]] = ["Does not apply"]   # 12/05 20:41 オーナー「意味ないかはやってみて決める！」：値が分からない欄は NA
+            for k, v in list(na_add.items()):
+                if room <= 0:
+                    break
+                add[k] = v
                 room -= 1
             if not add:
                 done[sku] = dict(d0, 足すものなし=True, 理由="競合に同じ値の自分で足す欄が無い")
