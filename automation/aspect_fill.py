@@ -207,7 +207,7 @@ for r in rows:
                 # 決まった形の項目（数・日付・FCC ID・保証の年数など）は NA を受け付けないので入れない
                 # 12/05 08:40 オーナー「すべて埋めて！上記の写真みたいに！」：重さ・大きさ・年なども NA で埋める
                 # （eBay が NA を断る FCC ID・Durability Guarantee と、商品コードの欄だけ入れない。ほかに断られた欄は送り直しで外す）
-                if re.search(r"FCC ID|Durability Guarantee|^MPN$|UPC|EAN|ISBN", name, re.I):
+                if re.search(r"FCC ID|Durability Guarantee|Device Charging Range|^MPN$|UPC|EAN|ISBN", name, re.I):
                     continue
                 vals = [v.get("localizedValue") for v in (m.get("aspectValues") or [])]
                 if mode == "SELECTION_ONLY":
@@ -217,7 +217,7 @@ for r in rows:
                 else:
                     na_add[name] = ["Does not apply"]
             add.update(na_add)
-        _bad0 = [k for k in list(asp) if re.search(r"FCC ID|Durability Guarantee", k, re.I) and asp.get(k) == ["Does not apply"]]
+        _bad0 = [k for k in list(asp) if re.search(r"FCC ID|Durability Guarantee|Device Charging Range", k, re.I) and asp.get(k) == ["Does not apply"]]
         _bad0 += [k for k in list(asp) if k.lower() == "shipping method"]   # 12/05 21:04 オーナー「はい」：前の GAS の古い発送の欄は消す
         for k in _bad0:   # eBay が NA を断る欄に NA が入っていたら外す（12/05 の1回目のまちがい）
             asp.pop(k, None)

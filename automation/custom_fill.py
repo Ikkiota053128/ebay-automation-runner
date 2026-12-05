@@ -138,7 +138,17 @@ def main():
                 pw.pop("weight", None)
                 if not pw.get("dimensions") or not all(float(pw["dimensions"].get(k) or 0) > 0 for k in ("length", "width", "height")):
                     body.pop("packageWeightAndSize", None)
-            eb.call("PUT", "/sell/inventory/v1/inventory_item/" + urllib.parse.quote(sku, safe=""), body, headers=comp_fill.CL)
+            for _try in range(4):   # NA を受け付けない欄（Device Charging Range など）があれば、その欄の NA を外して送り直す
+                try:
+                    eb.call("PUT", "/sell/inventory/v1/inventory_item/" + urllib.parse.quote(sku, safe=""), body, headers=comp_fill.CL)
+                    break
+                except EbayError as e:
+                    msg = err_text(e)
+                    bad = [k for k in list(asp) if k in msg and asp.get(k) == ["Does not apply"]]
+                    if not bad or _try == 3:
+                        raise
+                    for k in bad:
+                        asp.pop(k, None); add.pop(k, None)
             chk = (eb.inventory_item(sku).get("product") or {}).get("aspects") or {}
             if not all(chk.get(k) for k in add):
                 raise EbayError(0, {"raw": "読み直したら入っていない"})
