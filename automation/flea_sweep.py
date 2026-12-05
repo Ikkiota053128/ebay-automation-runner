@@ -459,6 +459,7 @@ def guess_model(title):
     mk = next((m for m in sorted(MAKERS, key=len, reverse=True) if re.search(r"(?<![A-Z0-9])" + re.escape(m) + r"(?![A-Z0-9])", t)), None)
     if not mk or re.search(r"リール|スプール|REEL", t):   # リールは型番が大きさの記号になりやすいので、リスト外では扱わない（17章）
         return None
+    t = re.sub(r"(?<![A-Z0-9\-])[A-Z]{1,3}\d{3,6}\s*(?=#)", " ", t)   # 12/05：「SS1619 #2231」のような店の管理番号（# の前の記号＋数字）は型番にしない（GYA-001135・GYA-001138）
     t = re.sub(r"#\s*[A-Z0-9\-]+", " ", t)   # 「#Y26J03527」のような管理番号は型番にしない
     try:
         from model_grow import size_code   # リールの大きさの記号（LT2000S-P など）は型番にしない（17章）

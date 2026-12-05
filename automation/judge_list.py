@@ -679,6 +679,13 @@ def main():
                         skip_cat = True
                 if cat in set(tt.get("見送りのカテゴリ") or []):
                     skip_cat = True
+                # 12/05：カメラ本体・ビデオカメラを「レンズ」（3323）のカテゴリで、レンズの競合と比べて出していた（13品・値段も高すぎ）。
+                # 仕入れ先の商品名が本体なのに競合のカテゴリがレンズなら出さない
+                _nm = "%s %s" % (c.get("name", ""), c.get("title", ""))
+                if cat == "3323" and re.search(r"デジカメ|コンデジ|デジタルカメラ|ミラーレス|一眼レフ|ビデオカメラ|ハンディカム|ボディ|本体|Cyber-?shot|COOLPIX|IXY|PowerShot|EXILIM|FinePix|LUMIX|Handycam", _nm, re.I) \
+                        and (re.search(r"キット|kit|ボディ|body|本体", _nm, re.I) or
+                             not re.search(r"レンズ単体|交換レンズ|単焦点|ズームレンズ|\d+\s*-?\s*\d*\s*mm\s*F\s*\d", _nm, re.I)):
+                    skip_cat = True
                 kind = None if skip_cat else (kinds.get(cat) or auto_kind(cat, kinds))
                 r.update(競合の数=len(act), 競合=act[:5], カテゴリ=cat)
                 if len(act) < int(tt.get("競合の最低件数", 1)) and not cp:   # 11/20 9:41 オーナー「A→Bでお願い」：競合1件でも、その値段とフロアで値付けする（前は2件未満を GAS へ）
