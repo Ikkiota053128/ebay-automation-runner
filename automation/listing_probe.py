@@ -10,7 +10,7 @@ for s in [x for x in os.environ.get("PROBE_SKU", "").split(",") if x]:
     r = led.get(s, {})
     row = {"SKU": s, "台帳の offerId": r.get("offerId"), "台帳の出品ID": r.get("eBayの出品ID")}
     try:
-        row["オファー"] = [{k: o.get(k) for k in ("offerId", "status", "availableQuantity", "listing")} for o in eb.offers_of(s)]
+        row["オファー"] = [{k: o.get(k) for k in ("offerId", "status", "availableQuantity", "listing", "categoryId")} for o in eb.offers_of(s)]
     except EbayError as e:
         row["オファーのエラー"] = err_text(e)[:500]
     try:
