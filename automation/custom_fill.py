@@ -16,7 +16,7 @@ P = os.path.join(ROOT, "data", "判定", "自分で足す欄.json")
 RP = os.path.join(ROOT, "data", "判定", "自分で足す欄_結果.json")
 NG_NAME = re.compile(r"ship|return|seller|note|payment|handling|test|work|function|grade|rank|cosmetic|condition|item number|sku|listing|"
                      r"non-domestic|bundle|modified|prop 65|warranty|guarantee|fcc|price|offer|location|dispatch|feedback|"
-                     r"japan|import|export|duty|tax|restock|authentic|genuine|rare|limited|edition|collect|gift|^type$", re.I)
+                     r"japan|import|export|duty|tax|restock|authentic|genuine|rare|limited|edition|collect|gift|^type$|age|gender|manufacturer|character|language|gtin", re.I)
 NA_TRY = True
 NG_VAL = re.compile(r"does not apply|^n/?a$|unknown|see (description|photo|picture)|^none$|^-$|^yes$|^no$|japan|tested|working|excellent|mint|"
                     r"good|used|new|rare|limited|free|ship", re.I)
@@ -112,6 +112,8 @@ def main():
                         cnt[v.lower()] += 1
                         orig.setdefault(v.lower(), v)
                 (top, n), = cnt.most_common(1)
+                if re.search(r"[a-z]{3,}[A-Z][a-z]+[A-Z]|recommended", orig[top]):   # くっついた言葉（Fixed/PrimeManualAuto など）は足さない
+                    continue
                 if n >= 2 and n * 3 >= len(lists) * 2 and not NG_VAL.search(top) and len(top) <= 65:
                     add[names[key]] = [orig[top]]   # 2品以上・3分の2以上が同じ値＝本当の値
                     room -= 1
