@@ -66,11 +66,20 @@ BAD_CAT = re.compile(r"part|accessor|case|bag|strap|cable|charger|battery|book|m
                      r"amplifier|speaker|furniture|guitar$|bass$|drum|keyboard|piano|tripod|stand|autres|sonstiges|animation|automation|bicycle|cycling", re.I)
 
 
+OK_AUTO_CAT = re.compile(r"Camera|Lens|Flash|Camcorder|Viewfinder|Watch|Reel|Lure|Bait|Guitar|Effect|Pedal|Flanger|Chorus|Delay|Distortion|Overdrive|"
+                         r"Compressor|Phaser|Fuzz|Wah|Tuner|Looper|Synthesizer|Sampler|Drum Machine|Headphone|Earbud|iPod|MP3|Cassette Player|"
+                         r"MiniDisc Recorder|Personal CD|Walkman|Calculator|Shaver|Mini Speaker|Audio Dock|Binocular|Light Meter", re.I)
+
+
 def auto_kind(cat, kinds):
     """決めてある種類に無いカテゴリ：名前は eBay のカテゴリ名、重さと箱は前に出した実績（型番の実績）のそのカテゴリで一番多い値、
     無ければ安全側の 1,200g・26x20x16（送料を多めに見る）。付属品・ゲーム・大きい物のカテゴリは扱わない"""
     name = judge.CAT_NAMES.get(cat, "")
     if not cat or not name or BAD_CAT.search(name):
+        return None
+    # 12/05 13:56 オーナー「商品詳細本当にこれが全て？」：デジカメが「工具」・時計が「モーター」「ベルト」・カメラが「ドレス」などの
+    # 店と関係ないカテゴリで出ていた（型番の文字が同じ別の品のカテゴリを拾った）。店の品のカテゴリ名のときだけ自動で使う
+    if not OK_AUTO_CAT.search(name):
         return None
     profs = load_json(os.path.join(ROOT, "data", "判定", "型番の実績.json"), {})
     pk = collections.Counter((p["重さ_g"], p["箱"]) for p in profs.values() if str(p.get("カテゴリ")) == cat and p.get("発送") == "FedEx").most_common(1)
