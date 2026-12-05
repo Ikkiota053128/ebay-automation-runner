@@ -191,6 +191,11 @@ for r in rows:
                 else:
                     na_add[name] = ["Does not apply"]
             add.update(na_add)
+        _bad0 = [k for k in list(asp) if re.search(r"FCC ID|Durability Guarantee", k, re.I) and asp.get(k) == ["Does not apply"]]
+        for k in _bad0:   # eBay が NA を断る欄に NA が入っていたら外す（12/05 の1回目のまちがい）
+            asp.pop(k, None)
+        if _bad0 and not add:
+            add["_外した"] = _bad0
         if not add:
             done[sku] = dict(d0, 足すものなし=True, 見た日時=jst(), **({"NA_日時": jst(), "NA_版": int(cfg.get("NA_版", 1))} if NA and live else {}))
             continue
@@ -199,7 +204,7 @@ for r in rows:
                               "NAで埋める": sorted(na_add),
                               "今の項目の数": len([1 for v in asp.values() if v and v != ["Does not apply"]])})
             continue
-        asp.update(add)
+        asp.update({k: v for k, v in add.items() if not k.startswith("_")})
         body = {k: v for k, v in it.items() if k in ("product", "condition", "conditionDescription", "conditionDescriptors", "availability", "packageWeightAndSize", "locale")}
         pw = body.get("packageWeightAndSize") or {}
         if pw and not float((pw.get("weight") or {}).get("value") or 0) > 0:
@@ -212,13 +217,14 @@ for r in rows:
                 break
             except EbayError as e:
                 msg = err_text(e)
-                bad = [k for k in na_add if k in msg]
+                # 前の回で在庫の品にだけ入って出品に断られた NA（FCC ID・Durability Guarantee など）も外す
+                bad = [k for k in list(asp) if k in msg and (k in na_add or asp.get(k) == ["Does not apply"])]
                 if not bad or _try == 3:
                     raise
                 for k in bad:
                     na_add.pop(k, None); add.pop(k, None); asp.pop(k, None)
         chk = (eb.inventory_item(sku).get("product") or {}).get("aspects") or {}
-        if not all(chk.get(k) for k in add):
+        if not all(chk.get(k) for k in add if not k.startswith("_")) or any(chk.get(k) for k in add.get("_外した", [])):
             raise EbayError(0, {"raw": "読み直したら項目が入っていない"})
         done[sku] = dict(d0, 直した日時=d0.get("直した日時") or jst(), 足した=add, **({"NA_日時": jst(), "NA_版": int(cfg.get("NA_版", 1))} if NA else {}))
         out["直した"].append({"SKU": sku, "足した": add})
