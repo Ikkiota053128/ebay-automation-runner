@@ -220,6 +220,7 @@ def main():
         th = thank_buyers(eb, orders, st, led)
     except Exception as e:
         th = ["お礼の文でエラー：" + str(e)[:200]]
+    print("【お礼の文】" + ("・".join(th) if th else "送る注文なし"))
     if th:
         msgs.append("【お礼の文】" + "・".join(th[:20]))
     for m in msgs:   # 知らせに失敗したら例外 → この回は失敗（通知済みにしない）
