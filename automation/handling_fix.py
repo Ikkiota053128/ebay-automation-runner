@@ -19,6 +19,27 @@ RP = os.path.join(ROOT, "data", "判定", "発送10日の切りかえ.json")
 res = load_json(RP, {"済み": {}})
 out = {"時刻": jst(), "本番": live, "ポリシー": {}, "直した": [], "予定": [], "失敗": []}
 
+ALL = os.environ.get("HF_ALL") == "1"
+# 12/07 22:47 オーナー「全て設定変えて！早めに！楽天市場、Yahooショッピングも！」（HF_ALL=1）：
+# 本体のポリシー 327189638011 も発送10日にして、出品中の全部の品（店・楽天・Yahoo!ショッピングも）を切りかえる
+try:
+    if ALL and live:
+        _, m0 = eb.call("GET", "/sell/account/v1/fulfillment_policy/" + MAIN)
+        if (m0.get("handlingTime") or {}).get("value") != 10:
+            mb = copy.deepcopy(m0)
+            for k in ("fulfillmentPolicyId", "warnings"):
+                mb.pop(k, None)
+            mb["handlingTime"] = {"value": 10, "unit": "DAY"}
+            eb.call("PUT", "/sell/account/v1/fulfillment_policy/" + MAIN, mb)
+            _, m1 = eb.call("GET", "/sell/account/v1/fulfillment_policy/" + MAIN)
+            if (m1.get("handlingTime") or {}).get("value") != 10:
+                raise EbayError(0, {"raw": "読み直したら本体のポリシーが発送10日になっていない"})
+        out["本体のポリシー"] = "発送10日"
+except EbayError as e:
+    out["失敗"].append({"SKU": "本体のポリシー", "エラー": err_text(e)[:600]})
+    save_json(RP, dict(res, 最後=out))
+    print("本体のポリシーを直せなかった", out["失敗"])
+    sys.exit(1)
 # ① 発送10日のポリシーを今の本体のポリシーにそろえる
 try:
     _, src = eb.call("GET", "/sell/account/v1/fulfillment_policy/" + MAIN)
@@ -47,8 +68,8 @@ except EbayError as e:
     sys.exit(1)
 
 # ② 出品中のフリマの品
-rows = [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId") and FLEA.search(r.get("仕入元URL", ""))
-        and not res["済み"].get(r["SKU"])]
+rows = [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId") and (ALL or FLEA.search(r.get("仕入元URL", "")))
+        and not res["済み"].get(r["SKU"]) and not r["SKU"].startswith("STK-")]
 out["対象_残り"] = len(rows)
 for r in rows[:limit]:
     s = r["SKU"]
