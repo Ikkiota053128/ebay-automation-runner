@@ -7,6 +7,7 @@
 - 始めた日時より前の注文は一斉に知らせない。ただし始める前から「支払い済み・まだ発送していない」注文は、1回だけ一覧（SKUだけ）で知らせる。
 - 見張り：朝の報告が「導入済み」なら、その実行記録が26時間より古いときに知らせる。
 """
+import json
 import datetime as dt, hashlib, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ROOT, Ebay, EbayError, err_text, now, jst, timetable, notify, notify_once_a_day, read_ledger, save_ledger, hand_links,
@@ -149,11 +150,14 @@ def ship_notice(eb, st, led):
     since_cfg = cfg.get("この時刻より後の注文_UTC") or st.get("始めた日時_UTC", "")
     since = max(since_cfg, (dt.datetime.utcnow() - dt.timedelta(days=int(cfg.get("見る日数", 30)))).strftime("%Y-%m-%dT%H:%M:%S.000Z"))
     out = []
+    dbg = {"注文": 0, "発送済み": 0, "記録あり": 0, "追跡番号あり": 0, "読めない": 0, "業者": {}}
     for o in orders_since(eb, since):
+        dbg["注文"] += 1
         if o.get("orderPaymentStatus") != "PAID" or (o.get("cancelStatus") or {}).get("cancelState") == "CANCELED":
             continue
         if o.get("orderFulfillmentStatus") not in ("FULFILLED", "IN_PROGRESS"):
             continue
+        dbg["発送済み"] += 1
         k = h(o.get("orderId", ""))
         if k in done:
             continue
@@ -164,8 +168,16 @@ def ship_notice(eb, st, led):
         try:
             _, fj = eb.call("GET", "/sell/fulfillment/v1/order/%s/shipping_fulfillment" % o.get("orderId", ""))
         except EbayError:
+            dbg["読めない"] += 1
             continue
-        fs = [f for f in (fj.get("fulfillments") or []) if f.get("shipmentTrackingNumber")]
+        allf = fj.get("fulfillments") or []
+        if allf:
+            dbg["記録あり"] += 1
+        fs = [f for f in allf if f.get("shipmentTrackingNumber")]
+        if fs:
+            dbg["追跡番号あり"] += 1
+            c0 = fs[0].get("shippingCarrierCode") or "空"
+            dbg["業者"][c0] = dbg["業者"].get(c0, 0) + 1
         if not fs:
             continue
         li = lis[0]
@@ -192,6 +204,8 @@ def ship_notice(eb, st, led):
         else:
             out.append("%s の発送の知らせを送れませんでした：%s" % (sku, " ".join(_re.findall(r"<LongMessage>(.*?)</LongMessage>", res))[:300]))
     save_json(done_p, done)
+    if not live:
+        print("【発送の知らせ・数】" + json.dumps(dbg, ensure_ascii=False))
     return out
 
 
