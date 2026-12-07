@@ -213,11 +213,21 @@ def main():
         if not _why:   # 12/08 04:21 オーナー「今後こういった商品は出さないようにして！」：ジャンク・動作未確認・不具合の品
             try:
                 import cond_note
-                _jr = junk_reason(_txt, cond_note.source_text({"url": (pl.get("ledger") or {}).get("src", "")}))
+                _src_txt = cond_note.source_text({"url": (pl.get("ledger") or {}).get("src", "")})
+                _jr = junk_reason(_txt, _src_txt)
             except Exception:
                 _jr = junk_reason(_txt)
             if _jr:
                 _why = "返品されやすい品（仕入れ先に「%s」）" % _jr
+            # 12/08 04:22 オーナー「状態も合わせて」：中古の状態を仕入れ先の表示に合わせる（良く書く側には変えない）
+            try:
+                from judge_list_rules import cond_grade, allowed_conds, fit_cond
+                _c0 = int(pl.get("conditionId") or 3000)
+                _g = cond_grade(_txt, locals().get("_src_txt", ""))
+                if _c0 >= 3000 and _g and _g > _c0:
+                    pl["conditionId"] = fit_cond(_g, allowed_conds(eb, pl.get("categoryId")))
+            except Exception:
+                pass
         if _why:
             skip.append((pl.get("sku"), _why))
             if live:

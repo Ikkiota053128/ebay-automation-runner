@@ -308,6 +308,16 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
         _jr = ""
     if _jr:
         raise RuntimeError("返品されやすい品（仕入れ先に「%s」）なので出さない" % _jr)
+    # 12/08 04:22 オーナー「状態も合わせて」：中古の状態を仕入れ先の表示に合わせる（良く書く側には変えない）
+    if cond >= 3000:
+        try:
+            from judge_list_rules import cond_grade, allowed_conds, fit_cond
+            _g = cond_grade(c.get("title", ""), cn.get("_src", ""))
+            if _g and _g > cond:
+                from common import Ebay as _Eb
+                cond = fit_cond(_g, allowed_conds(_Eb(), cat))
+        except Exception:
+            pass
     # 11/30 07:19 オーナー「付属品が付いている場合、付属品を送料込みで計算して！」：説明まで読んで付属品の分の箱・重さで送料を出し直す。
     # 送料が上がって最低利益の値段に届かなければ出さない（値段は判定のときの教科書の値付けのまま）。
     _photo_acc = ""

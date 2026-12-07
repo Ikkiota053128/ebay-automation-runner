@@ -43,3 +43,54 @@ def junk_reason(*texts):
                 continue
             return why
     return ""
+
+
+# 12/08 04:22 オーナー「状態も合わせて」：中古の状態を仕入れ先の表示に合わせる（いつも Used - Excellent にしない・実物より良く書かない）
+GRADE = [  # (日本語, ConditionID)。上から見て、最初に当たったもの
+    (r"全体的に状態が悪い|[CＣ]ランク|ランク[：:\s]*[CＣ]\b|並品|難あり|使用感(が)?(強|多|目立)", 5000),
+    (r"(?<!やや)傷や汚れあり|(?<!やや)キズや汚れあり|[BＢ]ランク|ランク[：:\s]*[BＢ](?![+＋])|使用感(が)?あり|使用感があります", 5000),
+    (r"やや傷や汚れあり|やや傷|小傷|スレ傷|擦れ傷|[BＢ][+＋]ランク|ランク[：:\s]*[BＢ][+＋]|良品", 4000),
+    (r"目立った傷や汚れなし|未使用に近い|新品同様|[SＳAＡ]ランク|ランク[：:\s]*[SＳAＡ]|美品|極美品", 3000),
+]
+COND_NAME = {3000: "USED_EXCELLENT", 4000: "USED_VERY_GOOD", 5000: "USED_GOOD", 6000: "USED_ACCEPTABLE"}
+
+
+def cond_grade(*texts):
+    """仕入れ先の状態の表示から中古の ConditionID（3000/4000/5000）。分からなければ None。注意書きの文は数えない"""
+    t = "\n".join(str(x or "") for x in texts)
+    t = "\n".join(x for x in re.split(r"[。\n！!？?]", t) if x.strip() and not _POLICY.search(x))
+    for rx, cid in GRADE:
+        if re.search(rx, t):
+            return cid
+    return None
+
+
+_ALLOWED = {}
+
+
+def allowed_conds(eb, cat):
+    """カテゴリで使える ConditionID の一覧（Metadata API・覚えておく）。読めなければ None"""
+    cat = str(cat or "")
+    if cat in _ALLOWED:
+        return _ALLOWED[cat]
+    try:
+        _, j = eb.call("GET", "/sell/metadata/v1/marketplace/EBAY_US/get_item_condition_policies?filter=categoryIds:%7B" + cat + "%7D")
+        ids = set()
+        for p in (j or {}).get("itemConditionPolicies") or []:
+            for c in p.get("itemConditions") or []:
+                try:
+                    ids.add(int(c.get("conditionId")))
+                except Exception:
+                    pass
+        _ALLOWED[cat] = ids or None
+    except Exception:
+        _ALLOWED[cat] = None
+    return _ALLOWED[cat]
+
+
+def fit_cond(want, allowed):
+    """使えない状態なら、それより悪い側でいちばん近い状態に（無ければ 3000 のまま）"""
+    if not allowed or want in allowed:
+        return want
+    worse = sorted(x for x in allowed if x >= want and x < 7000)
+    return worse[0] if worse else (3000 if 3000 in allowed else want)
