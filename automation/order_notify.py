@@ -81,6 +81,59 @@ def take_answers(led):
     return notes
 
 
+def thank_buyers(eb, orders, st, led):
+    """12/08 07:09 オーナー「なぜ売れたのに、自動送信文、定型文送らない？作成して！」：
+    支払い済み・未発送・キャンセルでない注文に、お礼の定型文を1回だけ送る（AddMemberMessageAAQToPartner）。
+    買い手のIDはプログラムの中だけで使い、記録・ログ・知らせには書かない（SKU と注文キーのハッシュだけ）。
+    data/受注の通知/お礼の文.json の 本番 が true のときだけ送る（false はドライラン）"""
+    import html as _h, re as _re
+    cfg = load_json(os.path.join(ROOT, "data", "受注の通知", "お礼の文.json"), {})
+    if not cfg.get("本文"):
+        return []
+    live = bool(cfg.get("本番"))
+    done_p = os.path.join(ROOT, "data", "受注の通知", "お礼済み.json")
+    done = load_json(done_p, {})
+    since = cfg.get("この時刻より後の注文_UTC") or st.get("始めた日時_UTC", "")
+    out = []
+    for o in orders:
+        if o.get("orderPaymentStatus") != "PAID" or (o.get("cancelStatus") or {}).get("cancelState") == "CANCELED":
+            continue
+        if o.get("orderFulfillmentStatus") == "FULFILLED" or o.get("creationDate", "") < since:
+            continue
+        k = h(o.get("orderId", ""))
+        if k in done:
+            continue
+        buyer = (o.get("buyer") or {}).get("username", "")
+        lis = o.get("lineItems") or []
+        if not buyer or not lis:
+            continue
+        li = lis[0]
+        sku = li.get("sku") or ""
+        title = ((led.get(sku) or {}).get("タイトル") or li.get("title") or "").strip()
+        body = cfg["本文"].replace("{商品名}", title[:80])
+        subj = cfg.get("件名", "Thank you for your purchase")
+        if not live:
+            out.append("（ドライラン）%s に送る予定" % (sku or "出品ID " + str(li.get("legacyItemId", ""))))
+            continue
+        xml = ("<ItemID>%s</ItemID><MemberMessage><Subject>%s</Subject><Body>%s</Body><QuestionType>General</QuestionType>"
+               "<RecipientID>%s</RecipientID></MemberMessage>") % (
+            _h.escape(str(li.get("legacyItemId", ""))), _h.escape(subj), _h.escape(body), _h.escape(buyer))
+        try:
+            res = eb.trading("AddMemberMessageAAQToPartner", xml)
+        except Exception as e:
+            out.append("%s のお礼の文を送れませんでした：%s" % (sku, str(e)[:200]))
+            continue
+        ack = (_re.search(r"<Ack>(\w+)</Ack>", res) or [None, ""])[1]
+        if ack in ("Success", "Warning"):
+            done[k] = {"SKU": sku, "送った": jst()}
+            out.append("%s にお礼の文を送った" % sku)
+        else:
+            msg = " ".join(_re.findall(r"<LongMessage>(.*?)</LongMessage>", res))[:300]
+            out.append("%s のお礼の文を送れませんでした：%s" % (sku, msg))
+    save_json(done_p, done)
+    return out
+
+
 def main():
     tt = timetable(NAME)
     eb = Ebay()
@@ -163,6 +216,12 @@ def main():
                 notify_once_a_day("朝の報告が止まった", "【見張り】朝の報告が26時間以上動いていません")
         except Exception:
             pass
+    try:
+        th = thank_buyers(eb, orders, st, led)
+    except Exception as e:
+        th = ["お礼の文でエラー：" + str(e)[:200]]
+    if th:
+        msgs.append("【お礼の文】" + "・".join(th[:20]))
     for m in msgs:   # 知らせに失敗したら例外 → この回は失敗（通知済みにしない）
         notify(m)
     save_json(sent_p, sent)
