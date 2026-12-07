@@ -35,6 +35,8 @@ DEFECT = [(r"ファインダー[^。\n]{0,12}(表示不良|映らない|表示�
 NEG = re.compile(r"(なし|ありません|ございません|無し|ない|問題なく|問題ありません|良好)")
 
 live = os.environ.get("CF_LIVE") == "1"
+# 書き足しのまちがいを外す（CF_REMOVE={"SKU": ["外す英文", ...]}）。12/08 04:20：仕入れ先の注意書き・宣伝の文の「ジャンク」「不動」などを不具合と読んでしまった品
+REMOVE = __import__("json").loads(os.environ.get("CF_REMOVE") or "{}")
 limit = int(os.environ.get("CF_LIMIT") or 20)
 eb = Ebay()
 DESC = {}
@@ -42,10 +44,40 @@ for f in glob.glob(os.path.join(ROOT, "data", "判定", "仕入れ先の説明_*
     DESC.update(load_json(f, {}))
 RP = os.path.join(ROOT, "data", "判定", "状態の説明の書き足し.json")
 res = load_json(RP, {"済み": {}})
+if os.environ.get("CF_REMOVE"):
+    pass
 out = {"時刻": jst(), "本番": live, "書き足した": [], "予定": [], "働きに関わる": [], "失敗": [], "見た": 0, "読めない": 0}
 CL = {"Content-Language": "en-US"}
 t_end = time.time() + 60 * float(os.environ.get("CF_MIN", 35))
 rows = [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId") and not r["SKU"].startswith("STK-") and not res["済み"].get(r["SKU"])]
+if REMOVE:
+    rows = []
+    out["外した"] = []
+    for s, notes in REMOVE.items():
+        try:
+            it = eb.inventory_item(s)
+            cd = it.get("conditionDescription") or ""
+            cd2 = cd
+            for n in notes:
+                cd2 = cd2.replace(" " + n, "").replace(n, "")
+            cd2 = re.sub(r"\s*Notes from the Japanese listing:\s*$", "", cd2).strip()
+            if cd2 == cd:
+                continue
+            body = {k: v for k, v in it.items() if k in ("product", "condition", "conditionDescription", "conditionDescriptors", "availability", "packageWeightAndSize", "locale")}
+            body["conditionDescription"] = cd2
+            pw = body.get("packageWeightAndSize") or {}
+            if pw and not float((pw.get("weight") or {}).get("value") or 0) > 0:
+                body.pop("packageWeightAndSize", None)
+            asp = (body.get("product") or {}).get("aspects") or {}
+            for k in [k for k in asp if re.search(r"Device Charging Range|FCC ID|Durability", k) and asp[k] == ["Does not apply"]]:
+                asp.pop(k)
+            eb.call("PUT", "/sell/inventory/v1/inventory_item/" + urllib.parse.quote(s, safe=""), body, headers={"Content-Language": "en-US"})
+            chk = eb.inventory_item(s).get("conditionDescription") or ""
+            if any(n in chk for n in notes):
+                raise EbayError(0, {"raw": "読み直したら外せていない"})
+            out["外した"].append({"SKU": s, "外した": notes})
+        except EbayError as e:
+            out["失敗"].append({"SKU": s, "エラー": err_text(e)[:300]})
 n_done = 0
 for r in rows:
     if time.time() > t_end or n_done >= limit:
@@ -65,6 +97,7 @@ for r in rows:
         if re.search(jp, raw):
             add.append(en)
             break
+    src_c = "\n".join(x for x in re.split(r"[。\n]", src_c) if not re.search(r"扱いとなります|お求めの方|購入しないで|ご遠慮|保証や初期不良|限定一品|お見逃し|競争は必至|予備モジュール|部品取りにいかが", x))
     for jp, en, fn in DEFECT:
         m = re.search(jp, src_c)
         if m and not NEG.search(src_c[m.end():m.end() + 6]):
@@ -118,6 +151,10 @@ for r in rows:
         out["失敗"].append({"SKU": s, "エラー": err_text(e)[:400]})
     time.sleep(0.2)
 save_json(RP, dict(res, 最後=out))
+if REMOVE:
+    save_json(RP, dict(res, 最後_外し=out))
+    print("外した", out.get("外した"), "失敗", out["失敗"])
+    sys.exit(0)
 msg = "【状態の説明の書き足し】%s %s 書き足した %d品・予定 %d品・働きに関わる不具合 %d品・失敗 %d品・読めない %d品" % (
     jst(), "本番" if live else "ドライラン", len(out["書き足した"]), len(out["予定"]), len(out["働きに関わる"]), len(out["失敗"]), out["読めない"])
 print(msg)
