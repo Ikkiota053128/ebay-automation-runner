@@ -195,6 +195,63 @@ def ship_notice(eb, st, led):
     return out
 
 
+def delivered_notice(eb, st, led):
+    """12/08 07:25 オーナー「アイテム受け取りの通知後もメッセージ文作って」：配達済み（Trading GetOrders の
+    ShippingPackageInfo.ActualDeliveryTime がある）注文に、受け取りのお礼を1回だけ送る。
+    買い手のIDはプログラムの中だけ。data/受注の通知/受け取りの文.json の 本番 が true のときだけ送る"""
+    import html as _h, re as _re
+    cfg = load_json(os.path.join(ROOT, "data", "受注の通知", "受け取りの文.json"), {})
+    if not cfg.get("本文"):
+        return []
+    live = bool(cfg.get("本番"))
+    done_p = os.path.join(ROOT, "data", "受注の通知", "受け取り済み.json")
+    done = load_json(done_p, {})
+    since_cfg = cfg.get("この時刻より後の注文_UTC") or st.get("始めた日時_UTC", "")
+    since = max(since_cfg, (dt.datetime.utcnow() - dt.timedelta(days=int(cfg.get("見る日数", 45)))).strftime("%Y-%m-%dT%H:%M:%S.000Z"))
+    out = []
+    for o in orders_since(eb, since):
+        if o.get("orderPaymentStatus") != "PAID" or (o.get("cancelStatus") or {}).get("cancelState") == "CANCELED":
+            continue
+        if o.get("orderFulfillmentStatus") != "FULFILLED":
+            continue
+        k = h(o.get("orderId", ""))
+        if k in done:
+            continue
+        buyer = (o.get("buyer") or {}).get("username", "")
+        lis = o.get("lineItems") or []
+        if not buyer or not lis:
+            continue
+        try:
+            res = eb.trading("GetOrders", "<OrderIDArray><OrderID>%s</OrderID></OrderIDArray><DetailLevel>ReturnAll</DetailLevel>" % _h.escape(o.get("orderId", "")))
+        except Exception:
+            continue
+        if not _re.search(r"<ActualDeliveryTime>[^<]+</ActualDeliveryTime>", res):
+            continue
+        li = lis[0]
+        sku = li.get("sku") or ""
+        title = ((led.get(sku) or {}).get("タイトル") or li.get("title") or "").strip()
+        body = cfg["本文"].replace("{商品名}", title[:80])
+        if not live:
+            out.append("（ドライラン）%s に送る予定" % (sku or "出品ID " + str(li.get("legacyItemId", ""))))
+            continue
+        xml = ("<ItemID>%s</ItemID><MemberMessage><Subject>%s</Subject><Body>%s</Body><QuestionType>General</QuestionType>"
+               "<RecipientID>%s</RecipientID></MemberMessage>") % (
+            _h.escape(str(li.get("legacyItemId", ""))), _h.escape(cfg.get("件名", "Thank you")), _h.escape(body), _h.escape(buyer))
+        try:
+            r2 = eb.trading("AddMemberMessageAAQToPartner", xml)
+        except Exception as e:
+            out.append("%s の受け取りの文を送れませんでした：%s" % (sku, str(e)[:200]))
+            continue
+        ack = (_re.search(r"<Ack>(\w+)</Ack>", r2) or [None, ""])[1]
+        if ack in ("Success", "Warning"):
+            done[k] = {"SKU": sku, "送った": jst()}
+            out.append("%s に受け取りの文を送った" % sku)
+        else:
+            out.append("%s の受け取りの文を送れませんでした：%s" % (sku, " ".join(_re.findall(r"<LongMessage>(.*?)</LongMessage>", r2))[:300]))
+    save_json(done_p, done)
+    return out
+
+
 def main():
     tt = timetable(NAME)
     eb = Ebay()
@@ -288,6 +345,13 @@ def main():
     print("【発送の知らせ】" + ("・".join(sn) if sn else "送る注文なし"))
     if sn:
         msgs.append("【発送の知らせ】" + "・".join(sn[:20]))
+    try:
+        dn = delivered_notice(eb, st, led)
+    except Exception as e:
+        dn = ["受け取りの文でエラー：" + str(e)[:200]]
+    print("【受け取りの文】" + ("・".join(dn) if dn else "送る注文なし"))
+    if dn:
+        msgs.append("【受け取りの文】" + "・".join(dn[:20]))
     print("【お礼の文】" + ("・".join(th) if th else "送る注文なし"))
     if th:
         msgs.append("【お礼の文】" + "・".join(th[:20]))
