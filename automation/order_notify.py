@@ -175,7 +175,7 @@ def ship_notice(eb, st, led):
         body = (cfg["本文"].replace("{商品名}", title[:80]).replace("{追跡番号}", fs[0]["shipmentTrackingNumber"])
                 .replace("{配送業者}", carrier or "See your eBay order page"))
         if not live:
-            out.append("（ドライラン）%s に送る予定" % (sku or "出品ID " + str(li.get("legacyItemId", ""))))
+            out.append("（ドライラン）%s に送る予定（配送業者 %s）" % (sku or "出品ID " + str(li.get("legacyItemId", "")), carrier or "空"))
             continue
         xml = ("<ItemID>%s</ItemID><MemberMessage><Subject>%s</Subject><Body>%s</Body><QuestionType>Shipping</QuestionType>"
                "<RecipientID>%s</RecipientID></MemberMessage>") % (
