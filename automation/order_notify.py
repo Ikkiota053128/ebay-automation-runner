@@ -135,6 +135,66 @@ def thank_buyers(eb, orders, st, led):
     return out
 
 
+def ship_notice(eb, st, led):
+    """12/08 07:22 オーナー「はい」（発送しましたの定型文）：追跡番号が eBay に入った注文（発送済み）に、
+    発送の知らせを1回だけ送る。追跡番号・買い手のIDはプログラムの中だけで使い、記録・知らせには SKU だけ。
+    data/受注の通知/発送の文.json の 本番 が true のときだけ送る"""
+    import html as _h, re as _re
+    cfg = load_json(os.path.join(ROOT, "data", "受注の通知", "発送の文.json"), {})
+    if not cfg.get("本文"):
+        return []
+    live = bool(cfg.get("本番"))
+    done_p = os.path.join(ROOT, "data", "受注の通知", "発送の知らせ済み.json")
+    done = load_json(done_p, {})
+    since_cfg = cfg.get("この時刻より後の注文_UTC") or st.get("始めた日時_UTC", "")
+    since = max(since_cfg, (dt.datetime.utcnow() - dt.timedelta(days=int(cfg.get("見る日数", 30)))).strftime("%Y-%m-%dT%H:%M:%S.000Z"))
+    out = []
+    for o in orders_since(eb, since):
+        if o.get("orderPaymentStatus") != "PAID" or (o.get("cancelStatus") or {}).get("cancelState") == "CANCELED":
+            continue
+        if o.get("orderFulfillmentStatus") not in ("FULFILLED", "IN_PROGRESS"):
+            continue
+        k = h(o.get("orderId", ""))
+        if k in done:
+            continue
+        buyer = (o.get("buyer") or {}).get("username", "")
+        lis = o.get("lineItems") or []
+        if not buyer or not lis:
+            continue
+        try:
+            _, fj = eb.call("GET", "/sell/fulfillment/v1/order/%s/shipping_fulfillment" % o.get("orderId", ""))
+        except EbayError:
+            continue
+        fs = [f for f in (fj.get("fulfillments") or []) if f.get("shipmentTrackingNumber")]
+        if not fs:
+            continue
+        li = lis[0]
+        sku = li.get("sku") or ""
+        title = ((led.get(sku) or {}).get("タイトル") or li.get("title") or "").strip()
+        carrier = (fs[0].get("shippingCarrierCode") or "").replace("_", " ")
+        body = (cfg["本文"].replace("{商品名}", title[:80]).replace("{追跡番号}", fs[0]["shipmentTrackingNumber"])
+                .replace("{配送業者}", carrier or "See your eBay order page"))
+        if not live:
+            out.append("（ドライラン）%s に送る予定" % (sku or "出品ID " + str(li.get("legacyItemId", ""))))
+            continue
+        xml = ("<ItemID>%s</ItemID><MemberMessage><Subject>%s</Subject><Body>%s</Body><QuestionType>Shipping</QuestionType>"
+               "<RecipientID>%s</RecipientID></MemberMessage>") % (
+            _h.escape(str(li.get("legacyItemId", ""))), _h.escape(cfg.get("件名", "Your order has shipped")), _h.escape(body), _h.escape(buyer))
+        try:
+            res = eb.trading("AddMemberMessageAAQToPartner", xml)
+        except Exception as e:
+            out.append("%s の発送の知らせを送れませんでした：%s" % (sku, str(e)[:200]))
+            continue
+        ack = (_re.search(r"<Ack>(\w+)</Ack>", res) or [None, ""])[1]
+        if ack in ("Success", "Warning"):
+            done[k] = {"SKU": sku, "送った": jst()}
+            out.append("%s に発送の知らせを送った" % sku)
+        else:
+            out.append("%s の発送の知らせを送れませんでした：%s" % (sku, " ".join(_re.findall(r"<LongMessage>(.*?)</LongMessage>", res))[:300]))
+    save_json(done_p, done)
+    return out
+
+
 def main():
     tt = timetable(NAME)
     eb = Ebay()
@@ -221,6 +281,13 @@ def main():
         th = thank_buyers(eb, orders, st, led)
     except Exception as e:
         th = ["お礼の文でエラー：" + str(e)[:200]]
+    try:
+        sn = ship_notice(eb, st, led)
+    except Exception as e:
+        sn = ["発送の知らせでエラー：" + str(e)[:200]]
+    print("【発送の知らせ】" + ("・".join(sn) if sn else "送る注文なし"))
+    if sn:
+        msgs.append("【発送の知らせ】" + "・".join(sn[:20]))
     print("【お礼の文】" + ("・".join(th) if th else "送る注文なし"))
     if th:
         msgs.append("【お礼の文】" + "・".join(th[:20]))
