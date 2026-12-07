@@ -23,7 +23,7 @@ ALL = os.environ.get("HF_ALL") == "1"
 # 12/07 22:47 オーナー「全て設定変えて！早めに！楽天市場、Yahooショッピングも！」（HF_ALL=1）：
 # 本体のポリシー 327189638011 も発送10日にして、出品中の全部の品（店・楽天・Yahoo!ショッピングも）を切りかえる
 try:
-    if ALL and live:
+    if False and ALL and live:   # 本体を10日にすると発送10日のポリシーと同じ中身になり、eBay が重複として断る（20400）。全部の品を発送10日のポリシーに付けかえる
         _, m0 = eb.call("GET", "/sell/account/v1/fulfillment_policy/" + MAIN)
         if (m0.get("handlingTime") or {}).get("value") != 10:
             mb = copy.deepcopy(m0)
