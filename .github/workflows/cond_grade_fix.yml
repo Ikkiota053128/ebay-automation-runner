@@ -37,6 +37,7 @@ jobs:
           EBAY_REFRESH_TOKEN: ${{ secrets.EBAY_REFRESH_TOKEN }}
           CG_LIVE: ${{ inputs.live }}
           CG_LIMIT: ${{ inputs.limit }}
+          CG_RESET: "1"
           RAKUTEN_APP_ID: ${{ secrets.RAKUTEN_APP_ID }}
           RAKUTEN_ACCESS_KEY: ${{ secrets.RAKUTEN_ACCESS_KEY }}
           RAKUTEN_RELAY_URL: ${{ secrets.RAKUTEN_RELAY_URL }}
