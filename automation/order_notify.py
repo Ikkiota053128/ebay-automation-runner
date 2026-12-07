@@ -110,7 +110,8 @@ def thank_buyers(eb, orders, st, led):
         li = lis[0]
         sku = li.get("sku") or ""
         title = ((led.get(sku) or {}).get("タイトル") or li.get("title") or "").strip()
-        body = cfg["本文"].replace("{商品名}", title[:80])
+        days = str((cfg.get("発送日数_SKUごと") or {}).get(sku) or cfg.get("発送日数", 10))
+        body = cfg["本文"].replace("{商品名}", title[:80]).replace("{発送日数}", days)
         subj = cfg.get("件名", "Thank you for your purchase")
         if not live:
             out.append("（ドライラン）%s に送る予定" % (sku or "出品ID " + str(li.get("legacyItemId", ""))))
