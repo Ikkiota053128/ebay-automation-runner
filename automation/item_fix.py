@@ -187,8 +187,8 @@ def main():
         if ok:
             d.update({"直した日時": jst(), "失敗": 0})
             out["直した"].append(sku)
-            if new_t != old_t and sku in by:
-                by[sku]["タイトル"] = new_t
+            if new_t and sku in by and by[sku].get("タイトル") != new_t:
+                by[sku]["タイトル"] = new_t   # eBay が先に直っていても、台帳を合わせる
         else:
             d["失敗"] = d.get("失敗", 0) + 1
     if live:
