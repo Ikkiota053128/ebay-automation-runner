@@ -86,6 +86,13 @@ for r in rows[:limit]:
             out["予定"].append(plan)
             continue
         lp["fulfillmentPolicyId"] = P10
+        # 値下げ交渉の「自動で受ける値段」が売値以上だと eBay が断る（25002）。その値段だけ外す（毎日の offer_terms が教科書の式で付け直す）
+        _bt = lp.get("bestOfferTerms") or {}
+        _pr = float(((o.get("pricingSummary") or {}).get("price") or {}).get("value") or 0)
+        if _bt.get("autoAcceptPrice") and float(_bt["autoAcceptPrice"].get("value") or 0) >= _pr:
+            _bt.pop("autoAcceptPrice", None)
+        if _bt.get("autoDeclinePrice") and float(_bt["autoDeclinePrice"].get("value") or 0) >= _pr:
+            _bt.pop("autoDeclinePrice", None)
         lp.pop("shippingCostOverrides", None)
         o["listingPolicies"] = lp
         o["listingDescription"] = d1
