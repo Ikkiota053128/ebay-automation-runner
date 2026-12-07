@@ -300,6 +300,14 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
         cn["_src"] = _src
     except Exception:
         cn = {"notes": [], "func": "", "box": ""}
+    # 12/08 04:21 オーナー「今後こういった商品は出さないようにして！できるだけ返品されづらく、売れやすい商品を」：ジャンク・動作未確認・不具合の品は出さない
+    try:
+        from judge_list_rules import junk_reason
+        _jr = junk_reason(c.get("title", ""), cn.get("_src", ""))
+    except Exception:
+        _jr = ""
+    if _jr:
+        raise RuntimeError("返品されやすい品（仕入れ先に「%s」）なので出さない" % _jr)
     # 11/30 07:19 オーナー「付属品が付いている場合、付属品を送料込みで計算して！」：説明まで読んで付属品の分の箱・重さで送料を出し直す。
     # 送料が上がって最低利益の値段に届かなければ出さない（値段は判定のときの教科書の値付けのまま）。
     _photo_acc = ""

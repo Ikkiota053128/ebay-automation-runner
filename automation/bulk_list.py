@@ -12,7 +12,7 @@ from stock_watch import kind_of
 from price_adjust import model_of
 import re
 import judge
-from judge_list_rules import BIKE, HEAVY, LIGHT, BIG_ALWAYS
+from judge_list_rules import BIKE, HEAVY, LIGHT, BIG_ALWAYS, junk_reason
 
 
 def mkey(s):
@@ -210,6 +210,14 @@ def main():
         elif BIG_ALWAYS.search(_txt) or (HEAVY.search(_txt) or re.search(r"Synthesizer|Sound Module|Amplifier|\bAmp\b|Speaker|Subwoofer|Receiver|Turntable|Record Player|Tuner|Mixer|Car Audio|Cassette Deck|\bDeck\b|Rack|Component", _txt, re.I)) \
                 and not (LIGHT.search(_txt) or re.search(r"Portable|Walkman|Headphone|Earphone|Effects? Pedal|Boutique|volca|Bluetooth Speaker", _txt, re.I)):
             _why = "大きい・重い品（11/28 10:44 オーナー「デカ重そうな商品出品やめて」）"
+        if not _why:   # 12/08 04:21 オーナー「今後こういった商品は出さないようにして！」：ジャンク・動作未確認・不具合の品
+            try:
+                import cond_note
+                _jr = junk_reason(_txt, cond_note.source_text({"url": (pl.get("ledger") or {}).get("src", "")}))
+            except Exception:
+                _jr = junk_reason(_txt)
+            if _jr:
+                _why = "返品されやすい品（仕入れ先に「%s」）" % _jr
         if _why:
             skip.append((pl.get("sku"), _why))
             if live:
