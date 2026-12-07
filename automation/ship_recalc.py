@@ -66,9 +66,12 @@ for r in rows:
             out.setdefault("写真のエラー", str(e)[:200])
     if cfg.get("SKU"):
         out.setdefault("読んだ文", {})[sku] = {"出品の英語": inc, "仕入れ先の説明": src[:4000]}
-    if not (inc.strip() or src.strip()):
+    _hv = judge.heavy_base(k["重さ_g"], k["箱"], title + " " + src)[2]   # 12/07 22:56：重い・大きい型番
+    if not (inc.strip() or src.strip() or _hv):
         continue
-    w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], src, en_text=inc)
+    w, bx, got = judge.acc_pack(k["重さ_g"], k["箱"], src, en_text=inc, model_text=title)
+    if _hv:
+        got = list(got) + [_hv]
     inc = inc + " | " + src
     if not got:
         continue

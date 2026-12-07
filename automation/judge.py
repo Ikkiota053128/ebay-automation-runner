@@ -134,9 +134,34 @@ def _acc_hits(t, rules, ctx_all=False):
     return hits
 
 
-def acc_pack(w, box, text, rules=None, en_text="", rules_en=None):
+# 12/07 22:56 オーナー「はい」：種類の決まった重さより重い・大きい型番は、本当の重さと箱で送料を出す（安く見積もらない）
+HEAVY_DEFAULT = [
+    {"言葉": r"(?<![A-Z0-9])(?:DCR-?)?VX\s?-?(?:700|1000|2000|2100)(?![0-9])", "重さ_g": 2500, "箱": "45x26x26", "名前": "業務用サイズのハンディカム（VX）"},
+    {"言葉": r"(?<![A-Z0-9])(?:GL[12]|XL[12]S?|XM2)(?![0-9A-Z])|HVR-|HDR-FX|DSR-PD", "重さ_g": 2200, "箱": "42x25x25", "名前": "大きいビデオカメラ"},
+    {"言葉": r"70-200|100-400|150-600|200-500|120-300|50-500|200-400|24-70\s*mm?\s*f/?\s*2\.8|(?<![0-9])(?:300|400|500|600)\s?mm", "重さ_g": 2000, "箱": "35x22x22", "名前": "大きいレンズ"},
+]
+
+
+def heavy_base(w, box, text):
+    """種類の重さ・箱より重い型番なら、重いほうに（大きいほうの箱に）する。返事：(重さg, 箱, 当たった名前 or "")"""
+    try:
+        from common import settings
+        rules = settings().get("重い型番") or HEAVY_DEFAULT
+    except Exception:
+        rules = HEAVY_DEFAULT
+    for r in rules:
+        if re.search(r["言葉"], str(text or ""), re.I):
+            b0, b1 = box3(box), box3(r["箱"])
+            if b0[0] and b0[0] * b0[1] * b0[2] >= b1[0] * b1[1] * b1[2] and w >= r["重さ_g"]:
+                return w, box, ""
+            return max(w, r["重さ_g"]), (r["箱"] if not b0[0] or b1[0] * b1[1] * b1[2] > b0[0] * b0[1] * b0[2] else box), r["名前"]
+    return w, box, ""
+
+
+def acc_pack(w, box, text, rules=None, en_text="", rules_en=None, model_text=""):
     """付属品の分だけ箱と重さを足す。text＝日本語（仕入れ先の商品名・説明）、en_text＝英語（出品の Included・w/）。
     返事：(重さg, "縦x横x高さ", 足した物の一覧)"""
+    w, box, _hv = heavy_base(w, box, "%s %s %s" % (text or "", en_text or "", model_text or ""))
     try:
         from common import settings
         rules = rules or settings().get("付属品の送料") or ACC_PACK_DEFAULT
