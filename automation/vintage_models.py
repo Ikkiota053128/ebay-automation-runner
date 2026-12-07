@@ -43,7 +43,14 @@ def key(s):
 
 
 def main():
+    global CANDS
     live = os.environ.get("VINTAGE_LIVE") == "1"
+    # 12/07 22:34 オーナー「この商品深堀して、兄弟も探して明日から出品して！」：SIB_CANDS（[[メーカー, 型番], ...]）で候補を差し替え、
+    # 結果は SIB_OUT（data/型番リスト/ の下のファイル名）に書く。もうリストにある型番も相場を調べる（深掘り）
+    sib = os.environ.get("SIB_CANDS")
+    if sib:
+        import json as _j
+        CANDS = [tuple(x) for x in _j.loads(sib)]
     eb = Ebay()
     if not eb.ready() or browse_stopped():
         print("eBay の鍵が無いか、検索を止めている")
@@ -58,7 +65,7 @@ def main():
     have |= {key(a.get("model")) for a in add}
     res, out = [], []
     for mk, md in CANDS:
-        if key(md) in have:
+        if key(md) in have and not sib:
             res.append({"メーカー": mk, "型番": md, "結果": "もうリストにある"})
             continue
         try:
@@ -77,13 +84,15 @@ def main():
                 ex = ex or t
         med = round(statistics.median(ps), 2) if ps else 0
         ok = len(ps) >= 3 and 70 <= med <= 1000
-        res.append({"メーカー": mk, "型番": md, "中古の件数": len(ps), "中央値": med, "例": ex[:80], "結果": "足す" if ok else "足さない"})
-        if ok:
+        inlist = key(md) in have
+        res.append({"メーカー": mk, "型番": md, "中古の件数": len(ps), "中央値": med, "最安": round(min(ps), 2) if ps else 0,
+                    "例": ex[:80], "結果": ("もうリストにある" if inlist else "足す") if ok else "足さない"})
+        if ok and not inlist:
             out.append({"maker": mk, "model": md, "n": len(ps), "med": med, "例": ex[:80], "cond": "中古", "足した日時": jst(),
-                        "なぜ": "昔の名品（12/04 16:10 オーナー「はい」）・eBay 中古 %d件・中央値 $%.0f" % (len(ps), med)})
+                        "なぜ": (os.environ.get("SIB_WHY") or "昔の名品（12/04 16:10 オーナー「はい」）") + "・eBay 中古 %d件・中央値 $%.0f" % (len(ps), med)})
     if live and out:
         save_json(add_p, add + out)
-    save_json(os.path.join(ROOT, "data", "型番リスト", "昔の名品.json"), {"時刻": jst(), "本番": live, "足す": [a["model"] for a in out], "全部": res})
+    save_json(os.path.join(ROOT, "data", "型番リスト", os.environ.get("SIB_OUT") or "昔の名品.json"), {"時刻": jst(), "本番": live, "足す": [a["model"] for a in out], "全部": res})
     print("本番" if live else "ドライラン", "候補", len(CANDS), "／足す", len(out))
     return 0
 

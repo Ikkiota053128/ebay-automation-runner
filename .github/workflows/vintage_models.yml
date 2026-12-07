@@ -8,6 +8,15 @@ on:
       live:
         description: "1 で本番（型番リストに足す）"
         default: "0"
+      sib:
+        description: "兄弟の候補（JSON [[メーカー,型番],...]）。空なら昔の名品"
+        default: ""
+      out:
+        description: "結果のファイル名"
+        default: ""
+      why:
+        description: "足す理由"
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -30,6 +39,9 @@ jobs:
       - name: 昔の名品の型番
         env:
           VINTAGE_LIVE: ${{ inputs.live }}
+          SIB_CANDS: ${{ inputs.sib }}
+          SIB_OUT: ${{ inputs.out }}
+          SIB_WHY: ${{ inputs.why }}
           LEDGER_ROOT: ${{ github.workspace }}/data_repo
           LEDGER_JOURNAL: ${{ runner.temp }}/ledger_journal.json
           EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
