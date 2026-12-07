@@ -9,6 +9,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger
 import cond_note
 
+# 12/07 23:26 オーナー「2と3やって」：店のページの決まり文句（どの品にも書いてある注意書き）は、その品の状態として数えない
+BOILER = re.compile(r"場合が(?:あり|ござい)ます|場合もございます|ご了承|予め|あらかじめ|中古品(?:のため|につき|ですので)|中古品は|一般的な|ご理解|"
+                    r"ご容赦|神経質な方|ノークレーム|返品|ご確認ください|お問い合わせ|ストア|店舗|当店|ポイント|送料|配送|お届け|ランキング|口コミ")
+
+
+def clean(t):
+    parts = re.split(r"[。\n！!？?]", str(t or ""))
+    return "\n".join(x for x in parts if x.strip() and not BOILER.search(x))
+
 eb = Ebay()
 DESC = {}
 for f in glob.glob(os.path.join(ROOT, "data", "判定", "仕入れ先の説明_*.json")):
@@ -40,6 +49,8 @@ for r in rows:
     asp = p.get("aspects") or {}
     cd = it.get("conditionDescription") or ""
     cond = it.get("condition") or ""
+    src_all = src
+    src = clean(src)
     n = cond_note.notes(src)
     bad = []
     # ① 動作
@@ -59,7 +70,7 @@ for r in rows:
         bad.append("状態：仕入れ先は中古なのに、eBay は新品")
     # ④ 型番
     md = (asp.get("Model") or asp.get("MPN") or [""])[0]
-    if md and md.lower() != "does not apply" and len(key(md)) >= 3 and key(md) not in key(src) and key(md) not in key(r.get("仕入元URL", "")):
+    if md and md.lower() != "does not apply" and len(key(md)) >= 3 and key(md) not in key(src_all) and key(md) not in key(r.get("仕入元URL", "")) and len(src_all) >= 300:
         if not re.search(r"rakuten|shopping\.yahoo", url):   # 楽天・Yahoo!ショッピングは説明が一部だけのことがある
             bad.append("型番：%s が仕入れ先の説明に見つからない" % md)
     # ⑤ 状態の言葉
@@ -67,7 +78,8 @@ for r in rows:
         if re.search(r"Scratches|Dents|Dirt|Rust|Cracks|Fungus|Battery", x) and x.split(" (")[0].split(" -")[0] not in cd:
             bad.append("状態の説明：仕入れ先の「%s」が eBay の状態の説明に無い" % x)
     if bad:
-        out["ずれ"].append({"SKU": s, "出品ID": r.get("eBayの出品ID"), "タイトル": title[:70], "ずれ": bad})
+        out["ずれ"].append({"SKU": s, "出品ID": r.get("eBayの出品ID"), "タイトル": title[:70], "ずれ": bad,
+                           "仕入れ先の文（抜き出し）": src[:400], "eBayの状態の説明": cd[:300]})
         for b in bad:
             out["数"][b.split("：")[0]] += 1
     else:
