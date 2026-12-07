@@ -372,7 +372,8 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
     _pw, _pb = c.get("_pack") or (kind["重さ_g"], kind["箱"])
     w, (l, wd, h) = _pw, sorted([float(x) for x in _pb.split("x")], reverse=True)
     pol = dict(kind.get("ポリシー") or {})
-    if re.search(r"netmall\.hardoff\.co\.jp|ec\.treasure-f\.com", c.get("url", "")):   # 発送まで日数がかかる店：発送10営業日（11/18 21:46 オーナー）
+    # 発送まで日数がかかる店（11/18 21:46 オーナー）と、個人の1点物（メルカリ・ラクマ・Yahoo!フリマ・ヤフオク・12/07 22:45 オーナー「やっぱり発送10日にして！」）：発送10営業日
+    if re.search(r"netmall\.hardoff\.co\.jp|ec\.treasure-f\.com|jp\.mercari\.com|fril\.jp|paypayfleamarket\.yahoo\.co\.jp|auctions\.yahoo\.co\.jp", c.get("url", "")):
         p10 = load_json(os.path.join(ROOT, "data", "判定", "発送10日のポリシー.json"), {}).get("id")
         if not p10:
             raise RuntimeError("発送10日のポリシーがまだ無い（policy_10d.py）")

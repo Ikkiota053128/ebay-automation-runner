@@ -116,6 +116,12 @@ def build(pl, loc):
         item["packageWeightAndSize"] = {
             "dimensions": {"length": k["lengthCm"], "width": k["widthCm"], "height": k["heightCm"], "unit": "CENTIMETER"},
             "weight": {"value": round(k["weightG"] / 1000.0, 3), "unit": "KILOGRAM"}}
+    # 12/07 22:45 オーナー「やっぱり発送10日にして！」：個人の1点物（フリマ・オークション）は発送10営業日
+    if re.search(r"jp\.mercari\.com|fril\.jp|paypayfleamarket\.yahoo\.co\.jp|auctions\.yahoo\.co\.jp", (pl.get("ledger") or {}).get("src", "")):
+        _p10 = load_json(os.path.join(ROOT, "data", "判定", "発送10日のポリシー.json"), {}).get("id")
+        if _p10:
+            pl["policies"]["fulfillment"] = str(_p10)
+            pl["description"] = re.sub(r"(?<!\d)3(\s*(?:<[^>]+>\s*)*business days)", r"10\1", pl.get("description") or "")
     pol = {"fulfillmentPolicyId": pl["policies"]["fulfillment"], "paymentPolicyId": pl["policies"]["payment"],
            "returnPolicyId": pl["policies"]["returns"]}
     if pl.get("bestOffer"):
