@@ -108,7 +108,8 @@ for r in rows:
         break
     sku = r["SKU"]
     d0 = done.get(sku, {})
-    if d0.get("直した日時") or d0.get("失敗", 0) >= 2:
+    ver = cfg.get("版", "")   # 12/10：説明の形が新しくなったら（版）、前に直した品ももう1回直す
+    if (d0.get("直した日時") and d0.get("版", "") == ver) or (d0.get("失敗", 0) >= 2 and d0.get("版", "") == ver):
         continue
     out["見た"] += 1
     try:
@@ -128,10 +129,10 @@ for r in rows:
         _, chk = eb.call("GET", "/sell/inventory/v1/offer/" + r["offerId"])
         if "Thank you for visiting" not in (chk.get("listingDescription") or ""):
             raise EbayError(0, {"raw": "読み直したら説明が変わっていない"})
-        done[sku] = {"直した日時": jst(), "形": kind}
+        done[sku] = {"直した日時": jst(), "形": kind, "版": cfg.get("版", "")}
         out["直した"].append({"SKU": sku, "形": kind, "出品ID": r.get("eBayの出品ID")})
     except EbayError as e:
-        done[sku] = dict(d0, 失敗=d0.get("失敗", 0) + 1)
+        done[sku] = dict(d0, 失敗=(d0.get("失敗", 0) if d0.get("版", "") == cfg.get("版", "") else 0) + 1, 版=cfg.get("版", ""))
         out["失敗"].append({"SKU": sku, "エラー": err_text(e)[:400]})
 save_json(RP, dict(res, 最後=out))
 print("本番" if live else "ドライラン", "見た", out["見た"], "直した", len(out["直した"]), "予定", len(out["予定"]), "失敗", len(out["失敗"]))
