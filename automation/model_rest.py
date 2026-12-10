@@ -74,8 +74,7 @@ def main():
                 got = {}
                 for rec in j.get("records", []):
                     got[str((rec.get("dimensionValues") or [{}])[0].get("value", ""))] = int((rec.get("metricValues") or [{}])[0].get("value") or 0)
-                for lid in part:
-                    v90[lid] = got.get(lid, 0)   # 記録が返らない出品は閲覧0
+                v90.update(got)   # 記録が返らない出品（終えた品・期間の外）は「分からない」にする（0と見なさない）
             except Exception as e:
                 errs += 1
                 print("集計を読めなかった：", type(e).__name__, str(e)[:300])
@@ -104,7 +103,7 @@ def main():
     out = dict(cfg, 本番=live, 型番=rest, 候補=cands, 最後=t.strftime("%Y-%m-%d %H:%M JST"),
                _決まり="2回以上出して、どの回も閲覧0・ウォッチ0か60日売れず→休ませる。90日で戻す。売れた型番・兄弟は外さない")
     save_json(P, out)
-    msg = "【型番を休ませる】%s 2回以上出した型番 %d／新しく当てはまった型番 %d／休んでいる型番 %d／集計で読んだ回 %d（エラー %d）" % (
+    msg = "【型番を休ませる】%s 2回以上出した型番 %d／新しく当てはまった型番 %d／休んでいる型番 %d／集計で記録が返った回 %d（エラー %d）" % (
         "本番" if live else "ドライラン", len(pre), len(cands), len(rest), len(v90), errs)
     ex = "、".join("%s %s(%d回)" % (v["メーカー"], v["型番"], v["回数"]) for v in list(cands.values())[:15])
     print(msg); print(ex)
