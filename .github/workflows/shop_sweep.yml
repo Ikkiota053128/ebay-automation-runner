@@ -4,7 +4,7 @@
 name: 店の地引網
 on:
   schedule:
-    - cron: "27 * * * *"
+    - cron: "27 */3 * * *"   # 3時間おき（12/10 21:51 オーナー「楽天市場、yahooショピング全然売らない」）
   workflow_dispatch:
 permissions:
   contents: read

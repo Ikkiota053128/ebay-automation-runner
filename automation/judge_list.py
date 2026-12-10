@@ -653,6 +653,13 @@ def main():
         # 12/04 21:23 オーナー「明日これを中心に…直近30日に売れた商品！」：売れた型番をいちばん先に
         if mkey(c.get("型番") or "") in SOLD_MODELS:
             sc -= 10
+        # 12/10 21:51 オーナー「今後フリマを多めに出品して、自動リサーチして！楽天市場、yahooショピング全然売らない」：
+        # フリマ（メルカリ・ラクマ・Yahoo!フリマ・ヤフオク）を先に、楽天・Yahoo!ショッピングは後に判定する
+        u = str(c.get("url") or "")
+        if re.search(r"mercari\.com|fril\.jp|paypayfleamarket|auctions\.yahoo", u):
+            sc -= 8
+        elif c.get("src") in ("楽天", "Yahoo!") or re.search(r"rakuten\.co\.jp|shopping\.yahoo", u):
+            sc += 6
         return sc
     todo = sorted(best.values(), key=lambda c: (not c.get("_approved"), jp_score(c)))[: int(tt.get("1回に判定する上限_件", 40))]
     n_list = int(tt.get("1回の出品の上限_件", 20))
