@@ -281,6 +281,11 @@ def compile_models(rows):
 def gas_get_models():
     """ツールから最新の型番リストとまとめ検索語を読む（読めなければ None → リポジトリのスナップショットを使う）。"""
     url, tok = os.environ.get("GAS_WEBAPP_URL", "").strip(), os.environ.get("GAS_SEND_TOKEN", "").strip()
+    from common import no_gas as _ng
+    if _ng():   # 12/10 21:42 オーナー「GASは使わないで！」：型番リストは前の写し＋GitHub が育てた型番
+        from common import ROOT as _R, load_json as _lj
+        d = _lj(os.path.join(_R, "data", "型番リスト", "GASの写し.json"), {})
+        return with_github_models(d) if d.get("models") else None
     if not (url.startswith("https://script.google.com/") and tok):
         return None
     try:
@@ -345,6 +350,9 @@ def _add_github_models(d):
 
 
 def gas_post(data):
+    from common import no_gas as _ng
+    if _ng():
+        raise RuntimeError("GASは使わない（12/10 21:42 オーナー）")
     url, tok = os.environ.get("GAS_WEBAPP_URL", "").strip(), os.environ.get("GAS_SEND_TOKEN", "").strip()
     body = urllib.parse.urlencode({"token": tok, "data": json.dumps(data, ensure_ascii=False)}).encode()
 
@@ -424,7 +432,7 @@ def add_photos(cands, cfg, t_end):
     return n
 
 
-def add_direct(cands, cfg):
+def add_direct(cands, cfg, site=""):
     """Yahoo!フリマ・ヤフオクの候補を、判定と出品へ直接送る列（data/フリマ新着/リスト外の候補.json）に入れる。入れた数を返す"""
     if not cands:
         return 0
@@ -440,7 +448,7 @@ def add_direct(cands, cfg):
         if cid in done_j or cid in q:
             continue
         q[cid] = {"id": cid, "url": c["url"], "title": c["title"], "price": c["price"], "メーカー": c.get("メーカー", ""), "型番": c.get("型番", ""),
-                  "photos": c.get("photos", []), "src": "ヤフオク" if "auctions.yahoo" in c["url"] else "Yahoo!フリマ", "cap": int(c.get("cap") or 0),
+                  "photos": c.get("photos", []), "src": "ヤフオク" if "auctions.yahoo" in c["url"] else "Yahoo!フリマ" if "paypayfleamarket" in c["url"] else re.sub(r"（.*$", "", site) or "店", "cap": int(c.get("cap") or 0),
                   "ratio": 1.0, "t": time.time(), "型番の出どころ": "型番リスト"}
         n += 1
     json.dump(sorted(q.values(), key=lambda c: -c["t"])[: int(cfg.get("リスト外の候補の上限_件", 600))], open(xp, "w", encoding="utf-8"), ensure_ascii=False)
@@ -450,7 +458,8 @@ def add_direct(cands, cfg):
 def send_to_tool(cands, cfg):
     """本番：候補をツールへ15品ずつ送る。ツールが型番・上限・利益・送料・付属品をもう一度判定して出品する。"""
     url, tok = os.environ.get("GAS_WEBAPP_URL", "").strip(), os.environ.get("GAS_SEND_TOKEN", "").strip()
-    if not (url.startswith("https://script.google.com/") and tok):
+    from common import no_gas as _ng
+    if not _ng() and not (url.startswith("https://script.google.com/") and tok):
         raise SystemExit("本番に必要な GAS_WEBAPP_URL / GAS_SEND_TOKEN が Secrets に入っていない（または形がちがう）")
     limit = int(cfg.get("カナリアの件数", 20)) if not cfg.get("カナリア済み") else 10**6
     cands = cands[:limit]
@@ -468,8 +477,9 @@ def send_to_tool(cands, cfg):
                             "items": [{"url": c["url"], "title": c["title"][:200], "price": c["price"], "sold": False, "thumb": "\n".join(c.get("photos", [])), "model": c.get("型番", ""), "maker": c.get("メーカー", "")} for c in part]})  # 11/15：照合した型番も送る（ツールが商品名から型番を読み直せず「型番がリストにない」で落としていた）
         except Exception as e:
             # 12/10 21:40：GAS の返事が遅くて送れない組は、判定と出品へ直接送る（リスト外の候補と同じ列・GitHub だけで判定と出品）
-            n_d = add_direct([c for c in part if c["id"].startswith(("yfm:", "yauc:")) or "paypayfleamarket" in c["url"] or "auctions.yahoo" in c["url"]], cfg)
-            print("ツールに送れなかった：", site, type(e).__name__, "→ 判定と出品へ直接", n_d)
+            n_d = add_direct(part, cfg, site)
+            print("GASに送らない：", site, type(e).__name__, "→ 判定と出品へ直接", n_d)
+            ok += n_d
             continue
         if "合言葉が一致しません" in txt or "送信できませんでした" in txt:
             raise SystemExit("ツールが受け取りを断った（合言葉か住所がちがう）")

@@ -46,6 +46,9 @@ def gas_url():
 
 
 def gas_queue():
+    from common import no_gas as _ng
+    if _ng():   # 12/10 21:42 オーナー「GASは使わないで！」
+        return []
     url, tok = gas_url()
     q = url + "?" + urllib.parse.urlencode({"page": "ghlistq", "token": tok})
     d = json.loads(urllib.request.urlopen(urllib.request.Request(q, headers={"User-Agent": "ebay-automation"}), timeout=120).read().decode("utf-8"))

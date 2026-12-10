@@ -248,7 +248,8 @@ def main():
         n_send = min(n_send, int(tt.get("カナリアの件数", 20)))
     cands = queue[:n_send] if live else cands
     sent = 0
-    if live and cands:
+    from common import no_gas as _ng
+    if live and cands and not _ng():   # 12/10 21:42 オーナー「GASは使わないで！」：GAS に送らず、送る待ちのまま判定と出品が判定する
         for src, host, site in (("楽天", "item.rakuten.co.jp", "楽天市場（GitHubの地引網）"), ("Yahoo!", "store.shopping.yahoo.co.jp", "Yahoo!ショッピング（GitHubの地引網）")):
             part = [c for c in cands if c["src"] == src]
             for i in range(0, len(part), 15):
@@ -260,7 +261,7 @@ def main():
                 sent += len(part[i:i + 15])
                 time.sleep(3)
     shadow = shadow_judge(cands if live else queue, int(tt.get("判定の影_件", 10)))
-    sent_ids = {c["id"] for c in cands} if live else set()
+    sent_ids = {c["id"] for c in cands} if live and not _ng() else set()
     save_json(back_p, [c for c in queue if c["id"] not in sent_ids])
     rec = {"時刻": jst(), "本番": live, "送る待ち": len(queue) - len(sent_ids), "見た型番": done, "型番の数": len(models), "数": stat, "外した理由": why,
            "候補": [{k: c[k] for k in ("src", "型番", "price", "title", "url")} for c in cands], "送った": sent}

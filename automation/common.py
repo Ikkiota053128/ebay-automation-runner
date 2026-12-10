@@ -519,3 +519,11 @@ def rested_models():
         return set()
     today = now().strftime("%Y-%m-%d")
     return {k for k, v in (d.get("型番") or {}).items() if str(v.get("戻す日", "9999")) > today}
+
+
+def no_gas():
+    """12/10 21:42 オーナー「GASは使わないで！」：時刻表.json の一番上の「GASを使わない」が true なら、GAS を呼ばない"""
+    try:
+        return bool(load_json(os.path.join(ROOT, "時刻表.json"), {}).get("GASを使わない"))
+    except Exception:
+        return False

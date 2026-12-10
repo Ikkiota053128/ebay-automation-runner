@@ -12,7 +12,7 @@
 import collections, datetime as dt, json, os, re, statistics, sys, time, urllib.parse
 import title_make
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (best_offer_terms, hand_only, ROOT, Ebay, EbayError, err_text, now, jst, settings, timetable, notify, read_ledger, save_ledger, write_run,
+from common import (no_gas, best_offer_terms, hand_only, ROOT, Ebay, EbayError, err_text, now, jst, settings, timetable, notify, read_ledger, save_ledger, write_run,
                     mark_started, load_json, save_json, browse_stopped, browse_stop, listing_limit_stopped, listing_limit_stop, listing_limit_left, listing_limit_spend,
                     is_limit_error)
 from price_adjust import model_of
@@ -568,7 +568,7 @@ def main():
     done_p = os.path.join(ROOT, "data", "判定", "判定済み.json")
     done = {k: v for k, v in load_json(done_p, {}).items() if v.get("t", 0) >= now().timestamp() - 14 * 86400}
     back = load_json(os.path.join(ROOT, "data", "店の地引網", "送る待ち.json"), []) + \
-        load_json(os.path.join(ROOT, "data", "店のサイトの地引網", "送る待ち.json"), []) + (gas_cands() if tt.get("GASにv667") else []) + \
+        load_json(os.path.join(ROOT, "data", "店のサイトの地引網", "送る待ち.json"), []) + (gas_cands() if tt.get("GASにv667") and not no_gas() else []) + \
         load_json(os.path.join(ROOT, "data", "人の候補", "送る待ち.json"), []) + \
         load_json(os.path.join(ROOT, "data", "フリマ新着", "リスト外の候補.json"), []) + \
         load_json(os.path.join(ROOT, "data", "ラクマ", "送る待ち.json"), []) + \
@@ -866,10 +866,10 @@ def main():
     if rows:
         save_ledger(rows, list(rows[0].keys()), NAME)
     # 11/24 09:45 オーナー「絶対Amazon，楽天ラクマ全ての工程GAS使わないで！」：この2つの品は GAS へ回さず「見送り」にする
-    no_gas_ids = {c["id"] for c in todo if c.get("src") in NO_GAS}
+    no_gas_ids = {c["id"] for c in todo if c.get("src") in NO_GAS or no_gas()}   # 12/10 21:42 オーナー「GASは使わないで！」：どの品も GAS へ回さない
     for r in res:
         if r.get("id") in no_gas_ids and r.get("結論") == "GASへ":
-            r["結論"], r["理由"] = "見送り", "GitHub で出せない（GASは使わない：Amazon・ラクマ）／" + str(r.get("理由") or "")
+            r["結論"], r["理由"] = "見送り", "GitHub で出せない（GASは使わない）／" + str(r.get("理由") or "")
             done[r["id"]] = {"t": now().timestamp(), "結論": "見送り"}
     # 店のサイトの地引網の品で「GASへ」になったものは、ここから GAS に送る（店の地引網の品は、店の地引網が送る）
     to_gas = [c for c in todo if c.get("src") not in ("楽天", "Yahoo!", "ラクマ", "Amazon", "メルカリ") and not str(c.get("id", "")).startswith("人:") and any(r.get("id") == c["id"] and r["結論"] == "GASへ" for r in res)]
@@ -888,7 +888,7 @@ def main():
         except Exception as e:
             print("GASへ送れなかった：", str(e)[:200])
     gas_note = ""
-    if gas_items and tt.get("GASにv664"):
+    if gas_items and tt.get("GASにv664") and not no_gas():
         try:
             from flea_sweep import gas_post
             gas_note = gas_post({"kind": "ghnew", "items": gas_items})[:200]
