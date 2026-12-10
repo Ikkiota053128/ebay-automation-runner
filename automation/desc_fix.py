@@ -48,6 +48,10 @@ def build(o, item, r):
     title = p.get("title") or r.get("タイトル") or ""
     new = str(item.get("condition") or "").startswith("NEW")
     v = {k: cell(old, k) for k in ("Brand", "Model", "Condition", "Condition notes", "Function", "Included")}
+    if not v["Condition notes"]:   # 12/10：前の説明（Condition notes が表の外の枠）の書き方からも読む
+        mm = re.search(r"Condition notes:\s*</b>\s*(.*?)</div>", old or "", re.S)
+        if mm:
+            v["Condition notes"] = H.unescape(re.sub(r"<[^>]+>", "", mm.group(1))).strip() or None
     ours = "OTA JAPAN GEAR" in old and v["Brand"] is not None
     if ours:
         d = {"BRAND": v["Brand"], "MODEL": v["Model"] or "", "COND": v["Condition"] or ("New" if new else "Used"),
@@ -80,8 +84,7 @@ def build(o, item, r):
         h = (h.replace("by <b>FedEx</b> with tracking", "with tracking").replace("FedEx from Japan", "shipping from Japan")
                .replace("Tracked FedEx", "Tracked shipping"))
     if extra:
-        mark = '<div style="background:#ffffff;border:1px solid #f1dcc0;border-left:5px solid #13294b;border-radius:12px;padding:14px 16px;margin:0 0 16px 0;"><div style="font-size:19px;font-weight:bold;color:#13294b;margin-bottom:6px;">About This Item'
-        h = h.replace(mark, extra + mark, 1)
+        h = h.replace("<!--EXTRA-->", '<div style="padding:10px 14px 0 14px;background-color:#ffffff;">' + extra + '</div>', 1)   # 12/10：新しい説明（目印 <!--EXTRA-->）
     return h, ("GitHubの説明" if ours else "GASの説明")
 
 
