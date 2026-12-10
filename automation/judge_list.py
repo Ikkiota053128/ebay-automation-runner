@@ -558,6 +558,13 @@ def main():
     my_ids = {r.get("eBayの出品ID") for r in led}
     ledger_skus = {r["SKU"] for r in led}
     live_models = [m for m in (mkey(model_of(r.get("タイトル"))) for r in led if r.get("状態") == "出品中" and r.get("タイトル")) if m]
+    # 12/10 19:10：タイトルから型番を読めない出品中の品（Orient RN-AC0F07S・UL01YH20 など）があり、同じ型番を2品出していた（AIの見落とし）。
+    # 型番がタイトルにそのまま入っているかでも見る
+    _lb = ["|" + "|".join(re.sub(r"[^A-Z0-9]+", " ", str(r.get("タイトル") or "").upper().replace("-", "")) for r in led if r.get("状態") == "出品中") + "|"]
+
+    def in_live(model):
+        mm = re.sub(r"[^A-Z0-9]", "", str(model or "").upper())
+        return len(mm) >= 4 and re.search(r"(?<![A-Z0-9])" + re.escape(mm) + r"(?![A-Z0-9])", _lb[0]) is not None
     done_p = os.path.join(ROOT, "data", "判定", "判定済み.json")
     done = {k: v for k, v in load_json(done_p, {}).items() if v.get("t", 0) >= now().timestamp() - 14 * 86400}
     back = load_json(os.path.join(ROOT, "data", "店の地引網", "送る待ち.json"), []) + \
@@ -615,7 +622,7 @@ def main():
             why = ""
             if judge.is_acc_ja(c["title"], c["型番"]):
                 why = "付属品・部品（本体ではない）"
-            elif any(same_model(k, m) for m in live_models):
+            elif any(same_model(k, m) for m in live_models) or in_live(c["型番"]):
                 why = "同じ型番がもう出品中"
             elif k in RESTED:
                 why = "休ませる型番（反応が悪い）"
@@ -656,7 +663,7 @@ def main():
     for c in todo:
         k = mkey(c["型番"])
         r = {"id": c["id"], "url": c["url"], "型番": c["型番"], "仕入値": c["price"], "仕入元の商品名": c["title"][:80]}
-        dup = next((m for m in live_models if same_model(k, m)), None)
+        dup = next((m for m in live_models if same_model(k, m)), None) or (c["型番"] if in_live(c["型番"]) else None)
         if dup:
             r.update(結論="見送り", 理由="同じ型番がもう出品中（%s）" % dup)
         elif bad_shop(c["url"]):
@@ -764,6 +771,7 @@ def main():
                         else:
                             r.update(結論="GO")
                             live_models.append(k)
+                            _lb[0] += re.sub(r"[^A-Z0-9]", "", str(c["型番"]).upper()) + "|"
                             if ONEOFF.search(str(c.get("url") or "")):
                                 oneoff[now().strftime("%Y-%m-%d")] = oneoff.get(now().strftime("%Y-%m-%d"), 0) + 1
                                 save_json(oneoff_p, {k2: v2 for k2, v2 in oneoff.items() if k2 >= (now() - dt.timedelta(days=14)).strftime("%Y-%m-%d")})
