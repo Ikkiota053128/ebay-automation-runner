@@ -5,7 +5,7 @@ name: ラクマの地引網
 on:
   workflow_dispatch:
   schedule:
-    - cron: "53 * * * *"   # 1時間おき（12/10 20:27 オーナー「もっとスピード速くして！」）
+    - cron: "23,53 * * * *"   # 30分おき（12/10 20:38 オーナー「もっと早くして！」）
 permissions:
   contents: read
 concurrency:
