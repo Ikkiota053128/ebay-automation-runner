@@ -440,8 +440,12 @@ def send_to_tool(cands, cfg):
     batches = [(site, g[i:i + 15]) for site, g in groups.items() for i in range(0, len(g), 15)]
     for site, part in batches:
         host = YAUC if "ヤフオク" in site else ISB if "イシバシ" in site else FJY if "フジヤ" in site else KMH if "コメ兵" in site else YAO if "八百富" in site else PAB if "PEEK" in site else "store.shopping.yahoo.co.jp" if "ベクトル" in site else HOST
-        txt = gas_post({"kind": "search", "perItem": True, "noAi": True, "keyword": "", "url": "https://" + host + "/", "site": site,
-                        "items": [{"url": c["url"], "title": c["title"][:200], "price": c["price"], "sold": False, "thumb": "\n".join(c.get("photos", [])), "model": c.get("型番", ""), "maker": c.get("メーカー", "")} for c in part]})  # 11/15：照合した型番も送る（ツールが商品名から型番を読み直せず「型番がリストにない」で落としていた）
+        try:   # 12/10 21:10：GAS の返事が遅いと回ごと失敗して、集めた候補の保存まで止まっていた。失敗した組は飛ばす
+            txt = gas_post({"kind": "search", "perItem": True, "noAi": True, "keyword": "", "url": "https://" + host + "/", "site": site,
+                            "items": [{"url": c["url"], "title": c["title"][:200], "price": c["price"], "sold": False, "thumb": "\n".join(c.get("photos", [])), "model": c.get("型番", ""), "maker": c.get("メーカー", "")} for c in part]})  # 11/15：照合した型番も送る（ツールが商品名から型番を読み直せず「型番がリストにない」で落としていた）
+        except Exception as e:
+            print("ツールに送れなかった（次の回にまわす）：", site, type(e).__name__)
+            continue
         if "合言葉が一致しません" in txt or "送信できませんでした" in txt:
             raise SystemExit("ツールが受け取りを断った（合言葉か住所がちがう）")
         ok += len(part)
