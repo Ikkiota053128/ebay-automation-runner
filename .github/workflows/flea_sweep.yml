@@ -4,7 +4,7 @@
 name: フリマ新着の地引網
 on:
   schedule:
-    - cron: "13 */2 * * *"
+    - cron: "13 * * * *"   # 1時間おき（12/10 20:27 オーナー「もっとスピード速くして！」）
   workflow_dispatch:
     inputs:
       pages:

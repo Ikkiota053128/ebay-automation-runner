@@ -27,6 +27,13 @@ listed = {re.sub(r"[^A-Z0-9]", "", (r.get("タイトル") or "").split(" ")[1].u
           if r.get("状態") == "出品中" and len((r.get("タイトル") or "").split(" ")) > 1}
 n = int(tt.get("1回の型番_件", 20))
 gap = tt.get("品の間_秒", [20, 35])
+# 12/10 20:27 オーナー「もっとスピード速くして！」「止められたら、スピード落とせばいい」：
+# 待ち時間を前の回の結果で変える（止められなかったら0.85倍・最短 品の間_最短_秒、止められたら1.5倍・最長 品の間_最長_秒）
+SPEED_P = os.path.join(ROOT, "data", "メルカリ", "速さ.json")
+_spd = load_json(SPEED_P, {}) or {}
+if _spd.get("品の間_秒"):
+    gap = _spd["品の間_秒"]
+T_END = time.time() + 60 * float(tt.get("時間の上限_分", 24))   # 時間切れで回が止められて、集めた品が消えないように
 pick_max = int(tt.get("1回に選ぶ上限_件", 15))
 i0 = int(st.get("i", 0)) % max(1, len(models))
 todo = [m for m in (models[i0:] + models[:i0]) if re.sub(r"[^A-Z0-9]", "", m["model"].upper()) not in listed][:n]
@@ -60,6 +67,9 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_page(locale="ja-JP", user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
     for k, m in enumerate(todo):
+        if time.time() > T_END:
+            out["時間切れ"] = True
+            break
         if k:
             wait()
         kw = ("%s %s" % (m["maker"], m["model"])).strip()
@@ -118,7 +128,7 @@ with sync_playwright() as p:
             break
     # 選んだ品は商品ページを開いて、この品の写真と販売中かを確かめる
     for it, m in picked[:pick_max]:
-        if out["止めた"]:
+        if out["止めた"] or time.time() > T_END + 240:
             break
         wait()
         try:
@@ -156,6 +166,14 @@ with sync_playwright() as p:
                   "説明": item_desc(pg, t, html), "src": "メルカリ", "cap": int(m.get("cap") or 0), "ratio": 1.0, "t": time.time()}
         out["選んだ"].append({"型番": m["model"], "値段": it["price"], "URL": it["url"]})
     b.close()
+_lo, _hi = [float(x) for x in gap]
+_mn = tt.get("品の間_最短_秒", [8, 14]); _mx = tt.get("品の間_最長_秒", [30, 50])
+if out.get("止めた"):
+    _lo, _hi = min(_lo * 1.5, _mx[0]), min(_hi * 1.5, _mx[1])
+else:
+    _lo, _hi = max(_lo * 0.85, _mn[0]), max(_hi * 0.85, _mn[1])
+save_json(SPEED_P, {"品の間_秒": [round(_lo, 1), round(_hi, 1)], "前の回": jst(), "止められた": bool(out.get("止めた"))})
+out["次の品の間_秒"] = [round(_lo, 1), round(_hi, 1)]
 st["見た"] = dict(list(st["見た"].items())[-5000:])
 save_json(SP, st)
 _sp = os.path.join(ROOT, "data", "型番リスト", "仕入れ先で見た品.json")   # 11/29 08:46 オーナー「教科書どおり仕入れ先から足して」

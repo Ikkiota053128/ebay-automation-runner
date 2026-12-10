@@ -5,7 +5,7 @@ name: ラクマの地引網
 on:
   workflow_dispatch:
   schedule:
-    - cron: "53 */3 * * *"   # 3時間おき（日本時間 9:53・12:53・…）
+    - cron: "53 * * * *"   # 1時間おき（12/10 20:27 オーナー「もっとスピード速くして！」）
 permissions:
   contents: read
 concurrency:
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
