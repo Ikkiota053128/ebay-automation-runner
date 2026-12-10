@@ -125,6 +125,15 @@ for r in rows:
         o["listingDescription"] = new
         for k in ("offerId", "status", "listing"):
             o.pop(k, None)
+        try:   # 12/10：自動で受ける値段が売値以上だと eBay が断る（25002）。そのときは値下げ交渉の金額を外す（毎日の offer_terms がそろえ直す）
+            pr = float(((o.get("pricingSummary") or {}).get("price") or {}).get("value") or 0)
+            bo = (o.get("listingPolicies") or {}).get("bestOfferTerms") or {}
+            if pr and float((bo.get("autoAcceptPrice") or {}).get("value") or 0) >= pr:
+                bo.pop("autoAcceptPrice", None)
+                if float((bo.get("autoDeclinePrice") or {}).get("value") or 0) >= pr:
+                    bo.pop("autoDeclinePrice", None)
+        except Exception:
+            pass
         eb.call("PUT", "/sell/inventory/v1/offer/" + r["offerId"], o, headers=CL)
         _, chk = eb.call("GET", "/sell/inventory/v1/offer/" + r["offerId"])
         if "Thank you for visiting" not in (chk.get("listingDescription") or ""):
