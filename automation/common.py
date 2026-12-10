@@ -509,3 +509,13 @@ HAND_ONLY = re.compile(r"mercari|amazon\.co\.jp|amzn\.", re.I)
 def hand_only(url):
     """機械で見ない仕入元（メルカリ・Amazon）。候補集めと在庫の見回りは人（教科書 第18章）"""
     return bool(HAND_ONLY.search(str(url or "")))
+
+
+def rested_models():
+    """休ませる型番（data/型番リスト/休ませる型番.json）。本番のときだけ、戻す日の前の型番のキー（英数字だけ・大文字）を返す。12/10 12:37 オーナー「はい」"""
+    import re as _re
+    d = load_json(os.path.join(ROOT, "data", "型番リスト", "休ませる型番.json"), {}) or {}
+    if not d.get("本番"):
+        return set()
+    today = now().strftime("%Y-%m-%d")
+    return {k for k, v in (d.get("型番") or {}).items() if str(v.get("戻す日", "9999")) > today}

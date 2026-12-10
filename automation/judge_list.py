@@ -599,6 +599,8 @@ def main():
                 mauto[now().strftime("%Y-%m-%d")] = mauto.get(now().strftime("%Y-%m-%d"), 0) + 1
             back.append(dict(v["候補"], _approved=True))
     # 同じ型番は一番安い1品。判定済み・出品中の型番は飛ばす
+    from common import rested_models
+    RESTED = rested_models()   # 12/10 12:37 オーナー「はい」：反応が悪い型番は休ませる
     best, pre = {}, collections.Counter()
     for c in sorted(back, key=lambda c: (not c.get("_approved"), c["price"])):
         k = mkey(c["型番"])
@@ -611,6 +613,8 @@ def main():
                 why = "付属品・部品（本体ではない）"
             elif any(same_model(k, m) for m in live_models):
                 why = "同じ型番がもう出品中"
+            elif k in RESTED:
+                why = "休ませる型番（反応が悪い）"
             if why:
                 done[c["id"]] = {"t": now().timestamp(), "結論": "見送り", "理由": why + "（先に外した）"}
                 pre[why] += 1

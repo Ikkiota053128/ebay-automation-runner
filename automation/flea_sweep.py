@@ -308,7 +308,22 @@ def gas_get_models():
 
 
 def with_github_models(d):
-    """GAS の型番リストに、GitHub が育てた型番（data/型番リスト/追加.json）を足す。出品中かどうかは台帳のタイトルで見る"""
+    """GAS の型番リストに、GitHub が育てた型番（data/型番リスト/追加.json）を足す。出品中かどうかは台帳のタイトルで見る。
+    休ませる型番（12/10 12:37 オーナー「はい」）は探さない"""
+    d = _add_github_models(d)
+    try:
+        from common import rested_models as _rm
+        rs = _rm()
+        if rs:
+            n0 = len(d["models"])
+            d["models"] = [m for m in d["models"] if re.sub(r"[^A-Z0-9]", "", str(m.get("model") or "").upper()) not in rs]
+            print("休ませる型番を外した：", n0 - len(d["models"]))
+    except Exception as e:
+        print("休ませる型番を読めなかった：", type(e).__name__)
+    return d
+
+
+def _add_github_models(d):
     try:
         from common import ROOT as _R, load_json as _lj, read_ledger as _rl
         add = _lj(os.path.join(_R, "data", "型番リスト", "追加.json"), [])
