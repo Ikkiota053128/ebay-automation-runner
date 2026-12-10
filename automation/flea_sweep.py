@@ -465,14 +465,22 @@ def guess_model(title):
         from model_grow import size_code   # リールの大きさの記号（LT2000S-P など）は型番にしない（17章）
     except Exception:
         size_code = lambda a, b: False
+    cands = []
     for tok in _TOK.findall(t):
         if size_code(mk, tok):
             continue
         k = re.sub(r"[^A-Z0-9]", "", tok)
-        if len(k) < 4 or not re.search(r"\d", k) or not re.search(r"[A-Z]", k) or _TOK_NG.search(tok) or k == re.sub(r"[^A-Z0-9]", "", mk):
+        short = bool(re.fullmatch(r"[A-Z]{2,3}-\d{1,2}[A-Z]{0,2}", tok.strip("-")))   # 12/10：BD-2・DS-1 のような短い型番も型番にする
+        if (len(k) < 4 and not short) or not re.search(r"\d", k) or not re.search(r"[A-Z]", k) or _TOK_NG.search(tok) or k == re.sub(r"[^A-Z0-9]", "", mk):
             continue
-        return mk, tok.strip("-")
-    return None
+        serial = bool(re.fullmatch(r"[A-Z]{1,2}\d{4,}[A-Z]{0,3}", tok.strip("-")))   # 12/10：「M5218AL」のような製造番号は、ほかに型番があればそちらを使う（GYF-002893）
+        cands.append((serial, tok.strip("-")))
+    if not cands:
+        return None
+    cands.sort(key=lambda x: x[0])
+    if cands[0][0] and len(cands) == 1 and re.search(r"BOSS|IBANEZ|MAXON|ROLAND", mk):
+        return None   # エフェクターで製造番号らしい文字しか無い品は型番が分からない（見送り）
+    return mk, cands[0][1]
 
 
 DESC_TODO = []   # 11/20 9:48 オーナー「1をやって」：メーカー名はあるが商品名に型番が無い品 → 商品ページの説明文から型番を読む
