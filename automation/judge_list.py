@@ -582,7 +582,11 @@ def main():
     oneoff_cap = int(tt.get("1点物の出品_1日", 10 ** 6))
     m_live = sum(1 for r in led if r.get("状態") == "出品中" and "mercari.com/item/" in str(r.get("仕入元URL", "")))
     m_cap = int(tt.get("メルカリの見回り_1日", 180))
-    m_day_cap = min(int(tt.get("メルカリの自動出品_1日", 5)), mauto.get(now().strftime("%Y-%m-%d"), 0) + max(0, m_cap - m_live))   # 空きの分だけ
+    # 12/10 18:53：1日の数は「本当に出した品」で数える（前は GO の判定・GO確認待ちの出し直しのたびに数えていて、出していないのに60に届いていた・AIのまちがい）
+    _today = now().strftime("%Y-%m-%d")
+    m_today = sum(1 for r in led if r.get("出品日") == _today and "mercari.com/item/" in str(r.get("仕入元URL", "")))
+    m_run = [0]
+    m_day_cap = min(int(tt.get("メルカリの自動出品_1日", 5)), m_today + max(0, m_cap - m_live))   # 空きの分だけ
     if m_live >= m_cap:
         print("メルカリ：出品中 %d 品が見回りの上限 %d に届いたので、自動出品を止める" % (m_live, m_cap))
     approved, ans_files = set(), []
@@ -593,10 +597,10 @@ def main():
             ans_files.append(f)
     for k, v in mgo.items():
         # 11/21 19:04 オーナー「…私のショップもやって」：GO確認待ちのうち、集めてから24時間以内の品も自動で出す（1日の上限の中）
-        recent = v.get("t", 0) >= now().timestamp() - 86400 and mauto.get(now().strftime("%Y-%m-%d"), 0) < m_day_cap
+        recent = v.get("t", 0) >= now().timestamp() - 86400 and m_today + m_run[0] < m_day_cap
         if v.get("商品") in approved or recent:
             if recent and v.get("商品") not in approved:
-                mauto[now().strftime("%Y-%m-%d")] = mauto.get(now().strftime("%Y-%m-%d"), 0) + 1
+                m_run[0] += 1
             back.append(dict(v["候補"], _approved=True))
     # 同じ型番は一番安い1品。判定済み・出品中の型番は飛ばす
     from common import rested_models
@@ -771,8 +775,9 @@ def main():
                             # 上限を超えた品だけ、今までどおり「GO確認待ち」
                             mday = now().strftime("%Y-%m-%d")
                             if mid and not str(c["id"]).startswith("人:") and not c.get("_approved") and \
-                                    mauto.get(mday, 0) < m_day_cap:
+                                    m_today + m_run[0] < m_day_cap:
                                 c["_approved"] = True
+                                m_run[0] += 1
                                 mauto[mday] = mauto.get(mday, 0) + 1
                             if mid and not str(c["id"]).startswith("人:") and not c.get("_approved"):
                                 r.update(結論="GO確認待ち", 理由="メルカリはオーナーのGOで出品")
