@@ -5,7 +5,7 @@ name: メルカリの見回り
 on:
   workflow_dispatch:
   schedule:
-    - cron: "27 * * * *"   # 1時間おき（11/29 06:59 オーナー「在庫の見回りはできるだけ多めにして」）
+    - cron: "27,57 * * * *"   # 30分おき（12/10 21:48 オーナー「メルカリ、yahooフリマ、ラクマで出品した商品在庫管理徹底して！」）
 permissions:
   contents: read
   actions: write
@@ -91,3 +91,12 @@ jobs:
             git rebase --abort 2>/dev/null; git pull -q --rebase -X theirs origin main && git push -q && exit 0; git rebase --abort 2>/dev/null; sleep 5
           done
           echo "保存に失敗"; exit 1
+      - name: 在庫なしが見つかったら、すぐ在庫の監視を動かす（12/10 21:48 オーナー「在庫管理徹底して！」）
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="data_repo/data/判定/メルカリの見回り_${{ matrix.shard }}.json"
+          [ -f "$f" ] || f="data_repo/data/判定/メルカリの見回り.json"
+          n=$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1])).get('ない',[])))" "$f" 2>/dev/null || echo 0)
+          if [ "$n" != "0" ]; then gh api -X POST "repos/${{ github.repository }}/actions/workflows/stock_watch.yml/dispatches" -f ref=main && echo "在庫なし $n品 → 在庫の監視を動かした"; else echo "在庫なしは無い"; fi || true

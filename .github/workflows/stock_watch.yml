@@ -4,7 +4,7 @@
 name: 在庫の監視
 on:
   schedule:
-    - cron: "23 * * * *"   # 12/05 09:44 オーナー「毎日できる限りたくさん在庫管理して！」：1時間おき
+    - cron: "23,53 * * * *"   # 30分おき（12/10 21:48 オーナー「メルカリ、yahooフリマ、ラクマで出品した商品在庫管理徹底して！」）
   workflow_dispatch:
 permissions:
   contents: read
