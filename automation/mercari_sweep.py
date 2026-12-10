@@ -42,7 +42,14 @@ st["i"] = (i0 + n) % max(1, len(models))
 from sold_first import put_first
 from flea_sweep import compile_models as _cm
 todo, _ns = put_first(todo, _cm, skip=lambda m: re.sub(r"[^A-Z0-9]", "", m["model"].upper()) in listed)
-todo = todo[:max(n, _ns)]
+# 12/10 21:05：売れた型番（61型番）を毎回ぜんぶ先頭で探していて、毎回同じ品ばかり見て新しい品を選べていなかった（ラクマ 1232品見て0品・AIの見落とし）。
+# 売れた型番は1回の半分までにして順に回し、残りはふだんの型番を探す
+_sf, _rest = todo[:_ns], todo[_ns:]
+if _sf:
+    _k = int(st.get("sf_i", 0)) % len(_sf)
+    _sf = (_sf[_k:] + _sf[:_k])[:max(1, n // 2)]
+    st["sf_i"] = _k + len(_sf)
+todo = (_sf + _rest)[:n]
 out = {"時刻": jst(), "検索": 0, "一覧の品": 0, "選んだ": [], "止めた": ""}
 q = {c["id"]: c for c in load_json(QP, [])}
 now_t = time.time()
