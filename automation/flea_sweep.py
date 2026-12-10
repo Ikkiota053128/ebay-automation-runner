@@ -424,6 +424,29 @@ def add_photos(cands, cfg, t_end):
     return n
 
 
+def add_direct(cands, cfg):
+    """Yahoo!フリマ・ヤフオクの候補を、判定と出品へ直接送る列（data/フリマ新着/リスト外の候補.json）に入れる。入れた数を返す"""
+    if not cands:
+        return 0
+    from common import ROOT as _R
+    xp = os.path.join(_R, "data", "フリマ新着", "リスト外の候補.json")
+    dp = os.path.join(_R, "data", "判定", "判定済み.json")
+    done_j = json.load(open(dp, encoding="utf-8")) if os.path.exists(dp) else {}
+    old_x = json.load(open(xp, encoding="utf-8")) if os.path.exists(xp) else []
+    q = {c["id"]: c for c in old_x if c.get("t", 0) >= time.time() - 3 * 86400}
+    n = 0
+    for c in cands:
+        cid = "fl:" + str(c["id"])
+        if cid in done_j or cid in q:
+            continue
+        q[cid] = {"id": cid, "url": c["url"], "title": c["title"], "price": c["price"], "メーカー": c.get("メーカー", ""), "型番": c.get("型番", ""),
+                  "photos": c.get("photos", []), "src": "ヤフオク" if "auctions.yahoo" in c["url"] else "Yahoo!フリマ", "cap": int(c.get("cap") or 0),
+                  "ratio": 1.0, "t": time.time(), "型番の出どころ": "型番リスト"}
+        n += 1
+    json.dump(sorted(q.values(), key=lambda c: -c["t"])[: int(cfg.get("リスト外の候補の上限_件", 600))], open(xp, "w", encoding="utf-8"), ensure_ascii=False)
+    return n
+
+
 def send_to_tool(cands, cfg):
     """本番：候補をツールへ15品ずつ送る。ツールが型番・上限・利益・送料・付属品をもう一度判定して出品する。"""
     url, tok = os.environ.get("GAS_WEBAPP_URL", "").strip(), os.environ.get("GAS_SEND_TOKEN", "").strip()
@@ -444,7 +467,9 @@ def send_to_tool(cands, cfg):
             txt = gas_post({"kind": "search", "perItem": True, "noAi": True, "keyword": "", "url": "https://" + host + "/", "site": site,
                             "items": [{"url": c["url"], "title": c["title"][:200], "price": c["price"], "sold": False, "thumb": "\n".join(c.get("photos", [])), "model": c.get("型番", ""), "maker": c.get("メーカー", "")} for c in part]})  # 11/15：照合した型番も送る（ツールが商品名から型番を読み直せず「型番がリストにない」で落としていた）
         except Exception as e:
-            print("ツールに送れなかった（次の回にまわす）：", site, type(e).__name__)
+            # 12/10 21:40：GAS の返事が遅くて送れない組は、判定と出品へ直接送る（リスト外の候補と同じ列・GitHub だけで判定と出品）
+            n_d = add_direct([c for c in part if c["id"].startswith(("yfm:", "yauc:")) or "paypayfleamarket" in c["url"] or "auctions.yahoo" in c["url"]], cfg)
+            print("ツールに送れなかった：", site, type(e).__name__, "→ 判定と出品へ直接", n_d)
             continue
         if "合言葉が一致しません" in txt or "送信できませんでした" in txt:
             raise SystemExit("ツールが受け取りを断った（合言葉か住所がちがう）")
