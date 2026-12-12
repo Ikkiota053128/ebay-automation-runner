@@ -1,0 +1,17 @@
+# データ置き場の Issue を読めるかの試し（読むだけ）
+name: Issueの試し
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 試し
+        env:
+          GH_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          gh api "repos/Ikkiota053128/ebay-automation/issues?state=open&per_page=1" --jq 'length' && echo "読める" || echo "読めない"
+          gh api -X POST "repos/Ikkiota053128/ebay-automation/issues/999999/comments" -f body=x 2>&1 | head -c 200; echo
