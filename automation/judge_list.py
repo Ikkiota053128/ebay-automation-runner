@@ -9,7 +9,7 @@
 - 出した品は台帳に1行・GAS へ kind=ghnew（「GASにv664」が true のときだけ）。GAS の出品一覧に載り、GAS が同じ型番を出さない。
 - 検索（Browse）の残りが「Browseの残りの下限」より少ないときは止める（GAS の分を残す）。
 """
-import collections, datetime as dt, json, os, re, statistics, sys, time, urllib.parse
+import math, collections, datetime as dt, json, os, re, statistics, sys, time, urllib.parse
 import title_make
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (no_gas, best_offer_terms, hand_only, ROOT, Ebay, EbayError, err_text, now, jst, settings, timetable, notify, read_ledger, save_ledger, write_run,
@@ -574,6 +574,9 @@ def main():
         load_json(os.path.join(ROOT, "data", "ラクマ", "送る待ち.json"), []) + \
         load_json(os.path.join(ROOT, "data", "メルカリ", "送る待ち.json"), []) + \
         load_json(os.path.join(ROOT, "data", "Amazon", "送る待ち.json"), [])   # 11/24 09:34 オーナー「Amazonも定期タスクで探して」：パソコンの定期タスクが集めた品   # 11/19 10:32 オーナー「1と使い回し3日」：型番リストに無いフリマの品   # メルカリ：人が集めた候補（教科書 第18章。プログラムはメルカリを開かない）
+    # 12/12 09:28 オーナー「まとめて送るバー作って！仕入先から出品したい商品だすから、手動で押した商品は見送りにしないで利益が出る状態で出品して！
+    # 自動リサーチ、自動出品の出品基準は既存のまま」：ブックマークバーのボタンで送った品（manual_intake が読んだ品・data/手動/送る待ち.json）
+    back += [dict(c, _approved=True, 手動=True) for c in load_json(os.path.join(ROOT, "data", "手動", "送る待ち.json"), []) if c["id"] not in done]
     # メルカリ（メール・ブラウザで集めた品）は、オーナーがGOを出した品だけ出品する（11/18 21:45 オーナー「メルカリはこれをやって」）
     import glob as _glob
     mgo_p = os.path.join(ROOT, "data", "判定", "メルカリGO待ち.json")
@@ -656,6 +659,8 @@ def main():
         # 12/10 21:51 オーナー「今後フリマを多めに出品して、自動リサーチして！楽天市場、yahooショピング全然売らない」：
         # フリマ（メルカリ・ラクマ・Yahoo!フリマ・ヤフオク）を先に、楽天・Yahoo!ショッピングは後に判定する
         u = str(c.get("url") or "")
+        if c.get("手動"):   # 12/12 09:28 手動で送った品をいちばん先に
+            sc -= 100
         if re.search(r"mercari\.com|fril\.jp|paypayfleamarket|auctions\.yahoo", u):
             sc -= 8
         elif c.get("src") in ("楽天", "Yahoo!") or re.search(r"rakuten\.co\.jp|shopping\.yahoo", u):
@@ -683,7 +688,7 @@ def main():
             r.update(結論="見送り", 理由="大きい・重い品（11/28 10:44 オーナー「デカ重そうな商品出品やめて」）")
         elif ip_bad(c["title"]):
             r.update(結論="見送り", 理由="規約のリスクの言葉（%s）" % ip_bad(c["title"]))
-        elif judge.is_acc_ja(c["title"], c["型番"]):
+        elif not c.get("手動") and judge.is_acc_ja(c["title"], c["型番"]):
             r.update(結論="見送り", 理由="付属品・部品（本体ではない）")
         elif kind_of(c["url"], cfg) not in ("A", "B", "C") and c.get("src") not in NO_GAS:   # ラクマ＝GitHub のブラウザ、Amazon＝パソコンの定期タスクが在庫を見る（11/24 15:05）
             r.update(結論="GASへ", 理由="在庫の監視が見られない仕入元")
@@ -709,9 +714,9 @@ def main():
                 # 11/24 19:23 オーナー「おすすめは 2でお願いします」：競合が無い品は、教科書 第5章のコストプラスで出す。
                 # ただし型番が商品名にそのまま入っていて、ブランド名も商品名にある品だけ。1日の上限 時刻表 判定と出品 → コストプラス_1日。
                 cp = False
-                if len(act) < int(tt.get("競合の最低件数", 1)) and cp_today < int(tt.get("コストプラス_1日", 5)):
+                if len(act) < int(tt.get("競合の最低件数", 1)) and (c.get("手動") or cp_today < int(tt.get("コストプラス_1日", 5))):
                     mk = (c.get("メーカー") or "").strip()
-                    if title_make.check_model(c.get("型番", ""), c.get("title", ""), "") and mk and mk.lower() in c.get("title", "").lower():
+                    if c.get("手動") or (title_make.check_model(c.get("型番", ""), c.get("title", ""), "") and mk and mk.lower() in c.get("title", "").lower()):
                         try:
                             _, sg = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q=" + urllib.parse.quote("%s %s" % (c.get("brand_en") or mk, c.get("型番", ""))))
                             sugg = [x["category"]["categoryId"] for x in (sg or {}).get("categorySuggestions") or []]
@@ -737,12 +742,20 @@ def main():
                              not re.search(r"レンズ単体|交換レンズ|単焦点|ズームレンズ|\d+\s*-?\s*\d*\s*mm\s*F\s*\d", _nm, re.I)):
                     skip_cat = True
                 kind = None if skip_cat else (kinds.get(cat) or auto_kind(cat, kinds))
+                if c.get("手動") and not kind and not skip_cat:   # 手動の品：競合のカテゴリが決めてある種類でなければ、eBay のカテゴリの提案から選ぶ
+                    try:
+                        _, sg = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q=" + urllib.parse.quote("%s %s" % (c.get("メーカー", ""), c.get("型番", ""))))
+                        cat2 = next((x["category"]["categoryId"] for x in (sg or {}).get("categorySuggestions") or [] if x["category"]["categoryId"] in kinds), "")
+                    except EbayError:
+                        cat2 = ""
+                    if cat2:
+                        cat, kind = cat2, kinds[cat2]
                 r.update(競合の数=len(act), 競合=act[:5], カテゴリ=cat)
                 if len(act) < int(tt.get("競合の最低件数", 1)) and not cp:   # 11/20 9:41 オーナー「A→Bでお願い」：競合1件でも、その値段とフロアで値付けする（前は2件未満を GAS へ）
                     r.update(結論="見送り", 理由="eBayに同じ型番の競合が無い（相場と比べられない）")
-                elif not cp and c["price"] > float(qs.get("相場の中央値に対する仕入値の上限", 0.6)) * statistics.median(act) * 152:
+                elif not cp and not c.get("手動") and c["price"] > float(qs.get("相場の中央値に対する仕入値の上限", 0.6)) * statistics.median(act) * 152:
                     r.update(結論="見送り", 理由="仕入値が相場の中央値の%d割を超える（教科書 第21章）" % round(float(qs.get("相場の中央値に対する仕入値の上限", 0.6)) * 10))
-                elif not cp and c["price"] < 0.2 * act[0] * 152:
+                elif not cp and not c.get("手動") and c["price"] < 0.2 * act[0] * 152:
                     r.update(結論="見送り", 理由="仕入値がeBayの最安の2割未満（付属品・別物の疑い）")
                 elif skip_cat:
                     r.update(結論="見送り", 理由="店に合わないカテゴリ（%s %s）" % (cat, judge.CAT_NAMES.get(cat, "")))
@@ -756,7 +769,9 @@ def main():
                     d = {"cost": c["price"], "dom": c.get("dom", 2000), "ship": ship, "fee": kind.get("手数料率", 0.1742),
                          "duty": kind.get("関税率", 0.15), "fixed": 0, "fx": 152}
                     price, how, fp = judge.cost_plus(d, qs, cp_cfg) if cp else judge.quote(act, d, qs)
-                    if cp and price is not None:
+                    if c.get("手動") and price is None and fp:   # 手動の品：順位の線で出せなくても、利益の下限の値段（フロア）で出す
+                        price, how = math.ceil(fp * 100 - 1e-6) / 100, "手動：利益の下限の値段（%s）" % how
+                    if cp and price is not None and not c.get("手動"):
                         cp_today += 1
                         cpd[now().strftime("%Y-%m-%d")] = cp_today
                         save_json(os.path.join(ROOT, "data", "判定", "コストプラスの数.json"), cpd)
@@ -811,7 +826,7 @@ def main():
                             if r["結論"] == "GO" and tt.get("競合が多い品を後回し", True) and not c.get("_approved") and not (JP_ONLY.search(c.get("title") or "") or JP_MODEL.search(c.get("型番") or "")) and \
                                     (_loc.get("数", 0) >= int(tt.get("競合が多い_件", 15)) or _loc.get("米国", 0) >= int(tt.get("米国の競合が多い_件", 3))):
                                 r.update(結論="GO（後回し）", 理由="価格競争になりやすい（同じ型番の競合 %d件・うち米国から %d件）" % (_loc.get("数", 0), _loc.get("米国", 0)))
-                            if r["結論"] == "GO" and live and (cap_usd and price > cap_usd or (listing_limit_left() is not None and price > listing_limit_left())):
+                            if r["結論"] == "GO" and live and not c.get("手動") and (cap_usd and price > cap_usd or (listing_limit_left() is not None and price > listing_limit_left())):
                                 r.update(結論="GO（後回し）", 理由="今は出さない：%s" % ("高額（$%.0f 超え・11/20 7:46 オーナー「今は高額商品出品控えて」）" % cap_usd if cap_usd and price > cap_usd else "今月の出品の上限の残り $%.2f を超える" % listing_limit_left()))
                             if r["結論"] == "GO" and live and len(listed) < n_list and (not listing_limit_stopped() or (listing_limit_left() or 0) >= price):
                                 sku = next_sku(c, 0)
@@ -924,6 +939,10 @@ def main():
     hum = [x for x in res if str(x.get("id", "")).startswith("人:")]
     if hum:
         msg.append("メルカリ・Amazon（あなたが送った品）：" + " / ".join("%s %s%s" % (x["型番"], x["結論"], "（%s）" % x.get("理由", "")[:40] if x.get("理由") else "") for x in hum[:10]))
+    man = [x for x in res if str(x.get("id", "")).startswith("手:")]
+    if man:
+        msg.append("【手動で送った品】\n" + "\n".join("・%s %s：%s%s" % (x["型番"], x["結論"], ("$%.2f 利益 %s円" % (x["値段"], format(int(x.get("利益") or 0), ","))) if x.get("値段") and x["結論"] == "GO" else "",
+                                                          "（%s）" % x.get("理由", "")[:60] if x.get("理由") else "") for x in man[:15]))
     new_wait = [x for x in res if x.get("結論") == "GO確認待ち"]
     if new_wait:
         msg.append("【メルカリのGO確認】まだ売っているか確かめて、出すなら「メルカリGO 番号」と Claude に（番号は m から始まる商品番号）：\n" + "\n".join(
