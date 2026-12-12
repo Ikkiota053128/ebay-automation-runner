@@ -916,6 +916,9 @@ def main():
             gas_note = gas_post({"kind": "ghnew", "items": gas_items})[:200]
         except Exception as e:
             gas_note = "GASへの知らせに失敗：" + str(e)[:200]
+    for x in res:   # 手動の品は、出せなかったとき（エラー）も1回で終える（毎回判定し直さない・結果は Discord で知らせる）
+        if str(x.get("id", "")).startswith("手:") and x["id"] not in done:
+            done[x["id"]] = {"t": now().timestamp(), "結論": x.get("結論"), "理由": x.get("理由", "")}
     save_json(done_p, done)
     save_json(mgo_p, mgo)
     save_json(mauto_p, mauto)

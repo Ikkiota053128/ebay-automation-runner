@@ -128,7 +128,7 @@ def fs_blocked(t):
 
 
 if __name__ == "__main__":
-    inbox = load_json(IN_P, [])
+    inbox = [a for a in load_json(IN_P, []) if not re.search(r"claude\.ai|github\.com|anthropic\.com", a.get("url", ""))]
     if not inbox:
         print("【手動の受付】待ちなし")
         sys.exit(0)
