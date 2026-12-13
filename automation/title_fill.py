@@ -156,7 +156,7 @@ def main():
             if x.get("SKU") and x.get("仕入元の商品名"):
                 names[x["SKU"]] = x["仕入元の商品名"]
     rows = read_ledger()
-    _ONLY, _HAND = only_skus(), hand_fixed()
+    _ONLY, _HAND = only_skus(), hand_fixed() | set(load_json(os.path.join(ROOT, "data", "判定", "タイトルを直した.json"), {}) or {})
     if _ONLY:
         rows = [r for r in rows if r.get("SKU") in _ONLY]
         live = True

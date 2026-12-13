@@ -83,6 +83,20 @@ def main():
             msgs.append("✗ %s：台帳に無い SKU" % sku)
             done.append(job)
             continue
+        if job.get("種類") == "タイトルの直し":   # 12/13 18:24 オーナー「ok」：タイトルの改善案を入れる（項目は今のまま）
+            try:
+                cur = eb.inventory_item(sku).get("product") or {}
+                chk, _ = save_specs(eb, sku, (job.get("タイトル") or "").strip(), cur.get("aspects") or {})
+                tp = os.path.join(ROOT, "data", "判定", "タイトルを直した.json")
+                td = load_json(tp, {}); td[sku] = {"時刻": jst(), "前": cur.get("title"), "後": chk.get("title")}; save_json(tp, td)
+                ok = (chk.get("title") or "") == (job.get("タイトル") or "").strip()[:80]
+                msgs.append("%s %s：タイトル%d文字%s" % ("✓" if ok else "✗", sku, len(chk.get("title") or ""), "" if ok else "（読み直しで違った）"))
+                errs += 0 if ok else 1
+            except EbayError as e:
+                errs += 1
+                msgs.append("✗ %s：%s" % (sku, err_text(e)[:300]))
+            done.append(job)
+            continue
         try:
             chk, dropped = save_specs(eb, sku, (job.get("タイトル") or "").strip(), clean(job.get("項目")))
             hand[sku] = jst()
