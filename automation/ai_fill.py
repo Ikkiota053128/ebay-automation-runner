@@ -1,0 +1,207 @@
+"""AI で項目を埋める（12/13 17:59 オーナー「いれたい！」＝自動出品のときも ChatGPT で調べるのを機械化。お金をかけない）。
+ChatGPT は使えない（規約・ログイン・API はお金がかかる）ので、Google の Gemini の無料の枠を使う。
+- 出したばかりの品（出品日が今日か昨日・出品中）に、管理画面の AI編集と同じ文（オーナーが渡した指示書のテンプレート）と写真1枚を送り、
+  返ってきた「項目名: 値」の行のうち、空いている欄（無い欄・Does not apply の欄）にだけ入れる。本当の値で入っている欄は変えない。
+- 選ぶだけの欄（SELECTION_ONLY）は、eBay の候補の値に入っているときだけ入れる。状態（Condition）は入れない。
+- 手で直した品（data/判定/手で直した.json）は触らない。1回の件数は 時刻表 AIで項目を埋める → 件数。
+- 本番 false の間は、入れる案を data/判定/AIで埋める.json に書くだけ（オーナーが見てから本番）。
+- 鍵（GEMINI_API_KEY）が無い・無料の枠の上限（429）に当たったときは、何もせずに終わる（出品は止めない）。お金の登録をしていないので請求は来ない。
+- 送るのは品の情報と写真だけ。買い手の情報は送らない。鍵はログに出さない。"""
+import base64, datetime as dt, glob, json, os, re, sys, time, urllib.parse, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, write_run, mark_started, read_ledger, timetable
+from listing_edit import save_specs
+
+NAME = "AIで項目を埋める"
+CFG_P = os.path.join(ROOT, "data", "判定", "AIで埋める.json")
+HAND = os.path.join(ROOT, "data", "判定", "手で直した.json")
+CACHE = os.path.join(ROOT, "data", "判定", "カテゴリの項目の写し.json")
+EXTRA = ["Type", "Material", "Color", "Pattern", "Theme", "Style", "Shape", "Glaze", "Technique", "Era", "Time Period Manufactured",
+         "Number of Items in Set", "Item Diameter", "Item Height", "Item Length", "Item Width", "Capacity", "Features", "Signed", "Maker",
+         "Artist", "Handmade", "Hand Painted", "Vintage", "Original/Reproduction", "Original Box", "Occasion", "Country of Origin",
+         "Region of Origin", "Brand", "Model", "MPN", "Series", "Lens Mount", "Focal Length", "Maximum Aperture", "Megapixels",
+         "Optical Zoom", "Screen Size", "Connectivity", "Battery Type", "Movement", "Display", "Case Material", "Case Size",
+         "Band Material", "Water Resistance", "Department"]
+NA = re.compile(r"(?i)^(does not apply|not applicable|n/?a|na|unknown|not specified|none|-|不明)$")
+
+
+def gemini(prompt, img, mime, models):
+    key = os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        raise RuntimeError("鍵なし")
+    parts = [{"text": prompt}]
+    if img:
+        parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(img).decode()}})
+    body = json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.2}}).encode()
+    last = ""
+    for m in models:
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % m, data=body,
+                                     headers={"Content-Type": "application/json", "x-goog-api-key": key})
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                d = json.loads(r.read().decode())
+            return "".join(p.get("text", "") for p in ((d.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])), m
+        except urllib.error.HTTPError as e:
+            last = "%s %s" % (e.code, e.read().decode("utf-8", "ignore")[:200])
+            if e.code == 429:
+                raise RuntimeError("無料の枠の上限（429）")
+            if e.code in (404, 400) and "model" in last.lower():
+                continue   # そのモデルが無い → 次のモデル
+            raise RuntimeError(last)
+    raise RuntimeError("使えるモデルが無い：" + last)
+
+
+def parse(txt):
+    out = []
+    for l in str(txt).splitlines():
+        l = re.sub(r"^\s*([-*・•]|\d+[.)])\s*", "", l.replace("**", "")).strip()
+        m = re.match(r"^([^:：]{2,65})[:：]\s*(.+)$", l)
+        if not m:
+            continue
+        k, v = m.group(1).strip(), re.sub(r"[\\¥\s]+$", "", m.group(2)).strip()
+        if not v or NA.match(v) or re.fullmatch(r"(?i)condition|item condition|状態", k):
+            continue
+        out.append((k, [x.strip()[:65] for x in v.split("|") if x.strip() and not NA.match(x.strip())][:30]))
+    return [(k, v) for k, v in out if v]
+
+
+def main():
+    mark_started(NAME)
+    tt = timetable(NAME) or {}
+    cfg = load_json(CFG_P, {"本番": False, "済み": {}, "案": {}})
+    cfg.setdefault("済み", {}); cfg.setdefault("案", {})
+    if not os.environ.get("GEMINI_API_KEY"):
+        print("GEMINI_API_KEY が無いので何もしない")
+        write_run(NAME, True, 0, 0)
+        return 0
+    n_max = int(tt.get("件数", 5))
+    days = int(tt.get("出品から_日", 1))
+    models = tt.get("モデル") or ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
+    hand = load_json(HAND, {})
+    today = (dt.datetime.utcnow() + dt.timedelta(hours=9)).date()
+    rows = []
+    for r in read_ledger():
+        if r.get("状態") != "出品中" or not r.get("offerId") or r["SKU"] in hand or r["SKU"] in cfg["済み"] or r["SKU"].startswith("STK-") or (not cfg.get("本番") and r["SKU"] in cfg.get("案", {})):
+            continue
+        try:
+            d = dt.date.fromisoformat((r.get("出品日") or "")[:10].replace("/", "-"))
+        except ValueError:
+            continue
+        if (today - d).days <= days:
+            rows.append(r)
+    rows = rows[:n_max]
+    if not rows:
+        print("新しく出した品なし")
+        save_json(CFG_P, cfg)
+        write_run(NAME, True, 0, 0)
+        return 0
+    eb = Ebay()
+    cache = load_json(CACHE, {"項目": {}, "名前": {}, "t": 0})
+    if cache.get("t", 0) < time.time() - 7 * 86400:
+        cache = {"項目": {}, "名前": {}, "t": time.time()}
+    desc = {}
+    for f in glob.glob(os.path.join(ROOT, "data", "判定", "仕入れ先の説明_*.json")):
+        for k, v in (load_json(f, {}) or {}).items():
+            if isinstance(v, dict) and v.get("説明"):
+                desc[k] = v["説明"]
+    jpname = {}
+    urls = {r.get("仕入元URL"): r["SKU"] for r in rows if r.get("仕入元URL")}
+    for f in sorted(glob.glob(os.path.join(ROOT, "data", "判定", "記録", "*.json")))[::-1][:300]:
+        if not urls:
+            break
+        d = load_json(f, [])
+        for x in (d if isinstance(d, list) else d.get("結果", [])):
+            if x.get("url") in urls and x.get("仕入元の商品名"):
+                jpname[urls.pop(x["url"])] = x["仕入元の商品名"]
+    msgs, errs, n_done = [], 0, 0
+    for r in rows:
+        sku = r["SKU"]
+        try:
+            it = eb.inventory_item(sku)
+            p = it.get("product") or {}
+            offs = [o for o in eb.offers_of(sku) if o.get("offerId") == r.get("offerId")]
+            cid = (offs[0].get("categoryId") if offs else "") or ""
+            if cid and cid not in cache["項目"]:
+                _, a = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_item_aspects_for_category?category_id=" + cid)
+                cache["項目"][cid] = [{"n": x["localizedAspectName"], "sel": (x.get("aspectConstraint") or {}).get("aspectMode") == "SELECTION_ONLY",
+                                      "v": [y.get("localizedValue") for y in (x.get("aspectValues") or [])]} for x in (a or {}).get("aspects") or []]
+                try:
+                    _, s = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_category_subtree?category_id=" + cid)
+                    cache["名前"][cid] = (((s or {}).get("categorySubtreeNode") or {}).get("category") or {}).get("categoryName", "")
+                except EbayError:
+                    pass
+            cat = {x["n"]: x for x in cache["項目"].get(cid, [])}
+            asp = dict(p.get("aspects") or {})
+            names = list(dict.fromkeys(list(asp) + list(cat) + EXTRA))[:70]
+            photo = (p.get("imageUrls") or [None])[0]
+            prompt = ("eBay(米国)に出品する日本の品です。次の情報%sから、eBay の Item specifics をできるだけ多く(15〜25行が目安)英語で書いてください。\n"
+                      "出品タイトル: %s\n仕入れ先(日本語)の商品名: %s\n仕入れ先(日本語)の説明: %s\nカテゴリ: %s\n"
+                      "使う項目名(この中から合うものを使い、ほかにこの品に合う eBay の項目があれば足してよい): %s\n"
+                      "%s大きさ・数(例: 6客 → Number of Items in Set: 6、サイズ6.5cm → Item Diameter: 6.5 cm)、\n"
+                      "作り(例: 天目 → Glaze: Tenmoku、窯変 → Technique: Yohen / Kiln Transformation)も読み取ってください。\n"
+                      "ルール: 1行に1つ「項目名: 値」の形だけで答える(説明や前置きは書かない)。\n"
+                      "情報や写真から分からない項目・推測になる項目は書かない(うその値を書かない)。値は英語。\n"
+                      "値がいくつもあるときは「 | 」で区切る。") % (
+                "と、添付の写真" if photo else "", p.get("title", ""), jpname.get(sku, "(なし)"),
+                re.sub(r"\s+", " ", desc.get(sku, "") or "(なし)")[:700], cache["名前"].get(cid, cid or "(不明)"), ", ".join(names),
+                "写真ではっきり見えること(色・柄・形・釉薬・素材・銘や印・付属品など)も使ってください。\n" if photo else "")
+            img, mime = None, "image/jpeg"
+            if photo:
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(photo, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as resp:
+                        img = resp.read()
+                        mime = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0]
+                    if len(img) > 4_000_000 or not mime.startswith("image/"):
+                        img = None
+                except Exception:
+                    img = None
+            ans, model = gemini(prompt, img, mime, models)
+            add = {}
+            for k, vs in parse(ans):
+                # 名前のゆれをカテゴリの項目名に合わせる（大文字・小文字）
+                k2 = next((c for c in list(cat) + list(asp) if c.lower() == k.lower()), k)
+                cur = asp.get(k2) or []
+                if cur and not all(NA.match(str(x)) for x in cur):
+                    continue   # 本当の値が入っている欄は変えない
+                vs = [v for v in vs if "limited edition" not in v.lower()]
+                if k2 in cat and cat[k2]["sel"]:
+                    allowed = {str(a).lower(): a for a in cat[k2]["v"]}
+                    vs = [allowed[v.lower()] for v in vs if v.lower() in allowed]
+                if vs and k2 not in add:
+                    add[k2] = vs
+            add = dict(list(add.items())[:25])
+            if not cfg.get("本番"):
+                cfg["案"][sku] = {"時刻": jst(), "モデル": model, "足す": add}
+                msgs.append("案 %s：%d項目（%s）" % (sku, len(add), "・".join(list(add)[:8])))
+                n_done += 1
+                continue
+            if add:
+                new = dict(asp)
+                new.update(add)
+                chk, dropped = save_specs(eb, sku, "", new)
+                got = [k for k in add if (chk.get("aspects") or {}).get(k)]
+                cfg["済み"][sku] = {"時刻": jst(), "モデル": model, "足した": got, "受け取られなかった": dropped}
+                msgs.append("✓ %s：%d項目を足した%s" % (sku, len(got), ("（受け取られなかった：%s）" % "・".join(dropped)) if dropped else ""))
+            else:
+                cfg["済み"][sku] = {"時刻": jst(), "モデル": model, "足した": []}
+                msgs.append("・%s：足せる項目なし" % sku)
+            n_done += 1
+        except RuntimeError as e:
+            msgs.append("止めた：%s" % e)
+            print("Gemini：", e)
+            break
+        except EbayError as e:
+            errs += 1
+            msgs.append("✗ %s：%s" % (sku, err_text(e)[:200]))
+        time.sleep(float(tt.get("間_秒", 5)))
+    save_json(CACHE, cache)
+    save_json(CFG_P, cfg)
+    print("\n".join(msgs))
+    if msgs:
+        notify("【AIで項目を埋める%s】%s\n%s" % ("" if cfg.get("本番") else "（ドライラン）", jst(), "\n".join(msgs[:20])))
+    write_run(NAME, errs == 0, n_done, errs)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
