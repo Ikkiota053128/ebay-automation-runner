@@ -125,13 +125,17 @@ function ghKey(){try{return localStorage.getItem("ghk")||""}catch(e){return ""}}
 $("#ghk").onclick=e=>{e.preventDefault();const cur=ghKey();
  const k=prompt(cur?"GitHub の鍵は入っています。消すときは空のまま OK を押してください。":"GitHub の鍵（ebay-automation だけ・Issues の書き込みだけの鍵）を貼ってください。この端末のこのブラウザだけに保存します。",cur?"":"");
  if(k===null)return;try{k.trim()?localStorage.setItem("ghk",k.trim()):localStorage.removeItem("ghk")}catch(x){}alert(k.trim()?"入れました。これから反映は自動で送ります。":"鍵を消しました。")};
-async function ghPost(title,body){const k=ghKey();if(!k)return 0;
+function askKey(){let k=ghKey();if(k)return k;
+ k=prompt("はじめの1回だけ、GitHub の鍵（github_pat_ で始まる文字）をここに貼ってください。\nこのパソコンのこのブラウザにだけ保存し、次からは聞きません。\n\n鍵がまだ無いときは「キャンセル」を押してください（作り方の画面を開きます）。","");
+ if(k&&k.trim()){try{localStorage.setItem("ghk",k.trim())}catch(e){}return k.trim()}
+ window.open("https://github.com/settings/personal-access-tokens/new","_blank");return ""}
+async function ghPost(title,body){const k=askKey();if(!k)return 0;
  const r=await fetch("https://api.github.com/repos/Ikkiota053128/ebay-automation/issues",{method:"POST",headers:{"Authorization":"Bearer "+k,"Accept":"application/vnd.github+json","Content-Type":"application/json"},body:JSON.stringify({title,body})});
  if(!r.ok)throw new Error("GitHub "+r.status);return (await r.json()).number}
-async function aiEdit(skus){if(!skus.length)return;if(!confirm(`${skus.length}品を AI編集します（タイトル・項目・説明をプログラムが作り直します）。よろしいですか？`))return;
- const tt="AI編集 "+skus.join(" "),bb="管理画面の ✨ AI編集\n"+skus.join("\n");
- try{const n=await ghPost(tt.slice(0,250),bb);if(n){alert(`送りました（#${n}）。10分ほどで eBay に反映します（結果は Discord）。`);return}}catch(e){alert("自動で送れませんでした（"+e.message+"）。GitHub の画面で Create を押してください。")}
- window.open(REPO+"?title="+encodeURIComponent("AI編集 "+skus.join(" ")).slice(0,6000)+"&body="+encodeURIComponent("管理画面の ✨ AI編集\n"+skus.join("\n")),"_blank")}
+async function aiEdit(skus){if(!skus.length)return;if(!confirm(`${skus.length}品をプログラムで直します（タイトル・項目・説明）。よろしいですか？`))return;
+ try{const n=await ghPost(("AI編集 "+skus.join(" ")).slice(0,250),"管理画面の 🔁 自動の直し\n"+skus.join("\n"));
+  alert(n?`送りました（#${n}）。10分ほどで eBay に反映します（結果は Discord）。`:"まだ送っていません。鍵を作ったら、もう一度押してください。")}
+ catch(e){if(/40[134]/.test(e.message)){try{localStorage.removeItem("ghk")}catch(x){}}alert("送れませんでした（"+e.message+"）。鍵を確かめて、もう一度押してください。")}}
 function rowHTML(n,v,req,cat){const lst=((cat||[]).find(x=>x.n===n)||{}).v||[];const id="dl"+Math.random().toString(36).slice(2);
  return `<div class="row${req?" req":""}"><input class="an" value="${esc(n)}" list="dln" placeholder="項目名"><input class="av" value="${esc(v)}" list="${id}" placeholder="値（複数は | で区切る）"><datalist id="${id}">${lst.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><button class="x" onclick="this.parentNode.remove()">✕</button></div>`}
 async function openEdit(sku){await loadEdit();const m=E.品[sku];if(!m){alert("この品の材料がまだありません（最大3時間で作られます）");return}
@@ -145,7 +149,7 @@ async function openEdit(sku){await loadEdit();const m=E.品[sku];if(!m){alert("�
  <h3>🤖 ChatGPT で調べる</h3><div class="ph">${(m.img||[]).map((u,k)=>`<img src="${esc(u)}" data-u="${esc(u)}" class="${k?"":"on"}" onclick="document.querySelectorAll('.ph img').forEach(x=>x.classList.remove('on'));this.classList.add('on')">`).join("")}</div>
  <div class="btns"><button class="btn2" onclick="gpt(true)">🤖 ChatGPT（名前＋写真）</button><button class="btn2" onclick="gpt(false)">🤖 ChatGPT（名前だけ）</button><button class="btn2" onclick="lens()">🔍 Google レンズ</button><button class="btn2" onclick="window.open('https://www.google.com/search?q='+encodeURIComponent(ES.m.jp||ES.m.title),'_blank')">🔎 Google</button></div>
  <textarea id="ans" placeholder="ChatGPT の答え（項目名: 値 の行）をここに貼る"></textarea><div class="btns"><button class="btn2" onclick="putAns($('#ans').value)">項目に入れる</button></div>
- <div class="note" id="enote">「eBay に反映」を押すと GitHub の画面が開きます。「Create」を押すと10分以内に eBay に反映され、結果が Discord に届きます。</div>
+ <div class="note" id="enote">「eBay に反映」を押すと、この画面から eBay に送ります（10分ほどで入り、結果は Discord）。</div>
  <div class="btns"><button class="btn" onclick="saveEdit()">eBay に反映</button><button class="btn2" onclick="aiOne()">✨ AI編集</button><button class="btn2" onclick="closeEdit()">閉じる</button></div>`;
  $("#et").oninput=()=>$("#tc").textContent=$("#et").value.length;
  $("#ans").addEventListener("paste",()=>setTimeout(()=>auto($("#ans").value),50));
@@ -197,11 +201,13 @@ function auto(txt){if(!ES||!txt||txt===LAST)return;const p=parse(txt);if(p.lengt
 async function onBack(){if(!PEND||!ES||document.visibilityState!=="visible")return;try{const t=await navigator.clipboard.readText();auto(t)}catch(e){$("#enote").textContent="クリップボードを読めませんでした。答えを下の欄に Ctrl+V で貼ってください。"}}
 window.addEventListener("focus",onBack);document.addEventListener("visibilitychange",onBack);
 async function saveEdit(auto_){if(!ES)return;const body={SKU:ES.sku,タイトル:$("#et").value.trim().slice(0,80),項目:getRows()};const js=JSON.stringify(body);
- try{const n=await ghPost("項目の直し "+ES.sku,js);if(n){$("#enote").textContent=(auto_?"ChatGPT の答えを入れて、":"")+`eBay への反映を送りました（#${n}）。10分ほどで入ります（結果は Discord）。`;return}}
- catch(e){$("#enote").textContent="自動で送れませんでした（"+e.message+"・鍵を確かめてください）。GitHub の画面で Create を押してください。"}
- const t=encodeURIComponent("項目の直し "+ES.sku);let url=REPO+"?title="+t+"&body="+encodeURIComponent(js);
- if(url.length>7500){navigator.clipboard.writeText(js).catch(()=>{});url=REPO+"?title="+t;alert("内容が長いので、本文をコピーしました。開いた GitHub の画面の本文の欄に貼って（Ctrl+V）、Create を押してください。")}
- window.open(url,"_blank");$("#enote").textContent=(auto_?"ChatGPT の答えを入れました。":"")+(ghKey()?"":"（右上の「🔑 自動で反映」に鍵を入れると、Create を押さずに送れます）")+"開いた GitHub の画面で「Create」を押すと、10分以内に eBay に反映されます（結果は Discord）。"}
+ // 12/13 16:59 オーナー「画面だけで完結させて」：GitHub の画面は開かない
+ $("#enote").textContent="eBay に送っています…";
+ try{const n=await ghPost("項目の直し "+ES.sku,js);
+  if(n){$("#enote").textContent=(auto_?"ChatGPT の答えを入れて、":"")+`eBay への反映を送りました（#${n}）。10分ほどで入ります（結果は Discord）。`;return}
+  $("#enote").textContent="まだ送っていません。鍵を作ったら、もう一度「eBay に反映」を押してください（鍵を貼る欄が出ます）。"}
+ catch(e){if(/40[134]/.test(e.message)){try{localStorage.removeItem("ghk")}catch(x){}}
+  $("#enote").textContent="送れませんでした（"+e.message+"）。鍵がちがうか、権限が「Issues：読み取りと書き込み」になっていません。もう一度「eBay に反映」を押すと、鍵を貼り直せます。"}}
 
 try{const k=localStorage.getItem("dp")||sessionStorage.getItem("dp");if(k)tryOpen(k,!!localStorage.getItem("dp"))}catch(e){}
 </script>
