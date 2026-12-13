@@ -648,6 +648,11 @@ def main():
             sc -= 2
         if re.search(r"腕時計|ウォッチ|watch|時計|カメラ|camera|レンズ|lens|フィルム|一眼|二眼|レンジファインダー", t, re.I):
             sc -= 1
+        # 12/13 11:00 オーナー「はい」：見られている・売れているカメラ・レンズ・ビデオカメラを先に、腕時計は後ろに回す（出す・出さないの線は変えない）
+        if re.search(r"カメラ|camera|レンズ|lens|フィルム|一眼|二眼|レンジファインダー|ビデオ|ハンディカム|handycam|camcorder|minidv|mini ?dv|hi8", t, re.I):
+            sc -= 4
+        elif re.search(r"腕時計|ウォッチ|watch|時計|g-?shock|ジーショック", t, re.I):
+            sc += 4
         # 11/28 09:13 オーナー「今後この人の出品真似して！デジタルカメラ中心に出品して！動作確認済みの商品を多めに出品がベスト！」
         if DIGI.search(t) or mkey(c.get("型番") or "") in SELLER_MODELS:
             sc -= 4
