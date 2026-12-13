@@ -204,7 +204,7 @@ def main():
                     "使う項目名(この中から合うものを使い、ほかにこの品に合う eBay の項目があれば足してよい): %s") % (
                 p.get("title", ""), jpname.get(sku, "(なし)"), re.sub(r"\s+", " ", desc.get(sku, "") or "(なし)")[:700],
                 cache["名前"].get(cid, cid or "(不明)"), ", ".join(names))
-            ctxs.append({"sku": sku, "asp": asp, "cat": cat, "img": img, "mime": mime, "info": info})
+            ctxs.append({"sku": sku, "asp": asp, "cat": cat, "img": img, "mime": mime, "info": info, "title": p.get("title", "")})
         except EbayError as e:
             errs += 1
             msgs.append("✗ %s：%s" % (sku, err_text(e)[:200]))
@@ -241,9 +241,29 @@ def main():
             if sku not in secs:
                 msgs.append("・%s：答えに無かった（次の回にもう一度）" % sku)
                 continue
+            # 12/13 19:06 オーナー「はい、おねがいします」：ほかの品と取りちがえていないかの自動の点検
+            # ブランドが今のタイトルの頭と合わない、型番（Model・MPN・Reference Number）がタイトルに無い答えは、その品ぶん使わない
+            ans = parse("\n".join(secs[sku]))
+            nt = re.sub(r"[^a-z0-9]", "", c["title"].lower())
+            tw0 = (c["title"].split() or [""])[0].lower()
+            bad = []
+            for k, vs in ans:
+                kl = k.lower()
+                for v in vs:
+                    vn = re.sub(r"[^a-z0-9]", "", v.lower())
+                    if kl == "brand" and vn and tw0 and vn not in nt and re.sub(r"[^a-z0-9]", "", tw0) not in vn:
+                        bad.append("Brand=%s" % v)
+                    if kl in ("model", "mpn", "reference number", "manufacturer part number") and re.search(r"\d", v) \
+                            and len(vn) >= 3 and vn not in nt and not NA.match(v):
+                        bad.append("%s=%s" % (k, v))
+            if bad:
+                cfg["済み"][sku] = {"時刻": jst(), "モデル": model, "足した": [], "取りちがえの疑い": bad[:4]}
+                msgs.append("⚠ %s：取りちがえの疑いで入れなかった（%s）" % (sku, "・".join(bad[:3])))
+                n_done += 1
+                continue
             try:
                 add = {}
-                for k, vs in parse("\n".join(secs[sku])):
+                for k, vs in ans:
                     k2 = next((x for x in list(cat) + list(asp) if x.lower() == k.lower()), k)
                     if any(re.search(x, k2, re.I) for x in SKIP):
                         continue   # 12/13 18:07：箱・保証書・説明書・機能・大きさは Gemini から入れない
