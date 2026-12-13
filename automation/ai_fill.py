@@ -35,7 +35,9 @@ def gemini(prompt, img, mime, models):
         parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(img).decode()}})
     body = json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.2}}).encode()
     last = ""
-    for m in models:
+    _st = load_json(os.path.join(ROOT, "data", "停止", "gemini.json"), {})
+    _used = {k: v for k, v in (_st.get("使い切り") or {}).items() if v > time.time()}
+    for m in [x for x in models if x not in _used] or models:
       for tries in range(3):   # 503・500（Gemini が混んでいる）は少し待って3回まで
           req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % m, data=body,
                                        headers={"Content-Type": "application/json", "x-goog-api-key": key})
@@ -66,7 +68,9 @@ def gemini(prompt, img, mime, models):
                       time.sleep(delay + 2)   # 1分の上限なら待ってからもう一度
                       continue
                   if "PerDay" in qid:
-                      break   # このモデルの1日の上限 → 次のモデルを試す
+                      rec.setdefault("使い切り", {})[m] = time.time() + (delay or 3600)
+                      save_json(os.path.join(ROOT, "data", "停止", "gemini.json"), rec)
+                      break   # このモデルの1日の上限 → 戻るまで使わず、次のモデルを試す
                   raise RuntimeError("無料の枠の上限（429・%s）" % (qid or "種類が分からない"))
               if e.code in (500, 502, 503, 504):
                   time.sleep(10 * (tries + 1))
