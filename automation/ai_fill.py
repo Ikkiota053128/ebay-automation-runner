@@ -184,8 +184,20 @@ def main():
                     with urllib.request.urlopen(urllib.request.Request(photo, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as resp:
                         img = resp.read()
                         mime = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0]
-                    if len(img) > 3_000_000 or not mime.startswith("image/"):
+                    if not mime.startswith("image/"):
                         img = None
+                    elif img:
+                        # 12/13 19:03 オーナー「最大限まであげて」：1回に多く送れるよう、写真を長い辺1024ピクセルに縮める
+                        try:
+                            from PIL import Image
+                            import io
+                            im = Image.open(io.BytesIO(img)).convert("RGB")
+                            im.thumbnail((1024, 1024))
+                            bo = io.BytesIO(); im.save(bo, "JPEG", quality=85)
+                            img, mime = bo.getvalue(), "image/jpeg"
+                        except Exception:
+                            if len(img) > 1_500_000:
+                                img = None
                 except Exception:
                     img = None
             info = ("出品タイトル: %s\n仕入れ先(日本語)の商品名: %s\n仕入れ先(日本語)の説明: %s\nカテゴリ: %s\n"
