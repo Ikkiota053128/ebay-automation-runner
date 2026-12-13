@@ -83,17 +83,20 @@ def main():
                                      r"^item (width|height|length|depth|weight)$"]
     hand = load_json(HAND, {})
     today = (dt.datetime.utcnow() + dt.timedelta(hours=9)).date()
+    # 12/13 18:12 オーナー「今後出品した商品、過去に出品した商品もなおして！」：出品中の全部の品（新しく出した品 → 売れそう50選 → ほかの品の順）
+    hot = {x.get("SKU") for x in (load_json(os.path.join(ROOT, "data", "判定", "売れそう.json"), {}) or {}).get("上位", [])}
     rows = []
     for r in read_ledger():
         if r.get("状態") != "出品中" or not r.get("offerId") or r["SKU"] in hand or r["SKU"] in cfg["済み"] or r["SKU"].startswith("STK-") or (not cfg.get("本番") and r["SKU"] in cfg.get("案", {})):
             continue
         try:
             d = dt.date.fromisoformat((r.get("出品日") or "")[:10].replace("/", "-"))
+            age = (today - d).days
         except ValueError:
-            continue
-        if (today - d).days <= days:
-            rows.append(r)
-    rows = rows[:n_max]
+            age = 9999
+        if age <= days or tt.get("過去の品も"):
+            rows.append((0 if age <= days else (1 if r["SKU"] in hot else 2), -min(age, 9999) if age > days else 0, r))
+    rows = [r for _, _, r in sorted(rows, key=lambda x: (x[0], x[1]))][:n_max]
     if not rows:
         print("新しく出した品なし")
         save_json(CFG_P, cfg)
@@ -199,6 +202,12 @@ def main():
         except EbayError as e:
             errs += 1
             msgs.append("✗ %s：%s" % (sku, err_text(e)[:200]))
+            # 10章4：同じ品が2回続けて失敗したら、くり返さずに知らせる
+            f = cfg.setdefault("失敗", {})
+            f[sku] = f.get(sku, 0) + 1
+            if f[sku] >= 2:
+                cfg["済み"][sku] = {"時刻": jst(), "失敗": err_text(e)[:300]}
+                msgs.append("⚠ %s：2回続けて失敗したので止めた（eBay の必ず要る欄が空いている品など・管理画面の 📝 編集で直せます）" % sku)
         time.sleep(float(tt.get("間_秒", 5)))
     save_json(CACHE, cache)
     save_json(CFG_P, cfg)
