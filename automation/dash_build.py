@@ -162,7 +162,7 @@ def build():
               "1時間以内に仕入れ先を確認": sum(1 for i in act if i["age"] is not None and i["age"] <= 60),
               "出品の枠の残り$": lim.get("残りの金額_ドル")},
         "仕入れ先": by_src, "品": items, "仕事": runs,
-        "売れそう": (load_json(os.path.join(ROOT, "data", "判定", "売れそう.json"), {}) or {}).get("上位", []),
+        "売れそう": [dict(x, 確認=({r["SKU"]: r for r in led}.get(x.get("SKU"), {}) or {}).get("最後に仕入元を確認した日時", "")) for x in (load_json(os.path.join(ROOT, "data", "判定", "売れそう.json"), {}) or {}).get("上位", [])],
         "改善案": (load_json(os.path.join(ROOT, "data", "判定", "改善案.json"), {}) or {}).get("品", [])[:100],
         "見送りの理由": sorted(reasons.items(), key=lambda x: -x[1])[:15],
         "為替": {"今の値": fx.get("今の値"), "使う値": fx.get("使う値"), "時刻": fx.get("時刻"), "値付けに使う": bool(f5.get("為替は毎日読んだ値")),

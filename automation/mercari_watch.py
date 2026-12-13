@@ -58,7 +58,13 @@ def watch_counts():
 WC = watch_counts() if tt.get("ウォッチ数で間隔を変える", True) else {}
 
 
+# 12/13 17:31 オーナー「うれそう５０せんをできるだけ巡回して！」：売れそう50選の品は毎回・いちばん先に見る
+HOT = {x.get("SKU") for x in (load_json(os.path.join(ROOT, "data", "判定", "売れそう.json"), {}) or {}).get("上位", [])} if tt.get("売れそう50選を毎回", True) else set()
+
+
 def due(r):
+    if r["SKU"] in HOT:
+        return 1e8
     last = r.get("最後に仕入元を確認した日時") or ""
     try:
         t = _dt.datetime.strptime(last[:16], "%Y-%m-%d %H:%M")

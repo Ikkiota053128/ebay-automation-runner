@@ -238,7 +238,11 @@ def main():
         _wc = (load_json(os.path.join(ROOT, "data", "判定", "ウォッチ数.json"), {}) or {}).get("数", {})
         _unk0 = load_json(os.path.join(ROOT, "data", "在庫の監視", "読めない回数.json"), {})
         _now = _dt.datetime.utcnow() + _dt.timedelta(hours=9)
+        # 12/13 17:31 オーナー「うれそう５０せんをできるだけ巡回して！」：売れそう50選の品は毎回見る（売れそう50選の間隔_分）
+        _hot = {x.get("SKU") for x in (load_json(os.path.join(ROOT, "data", "判定", "売れそう.json"), {}) or {}).get("上位", [])}
         def _iv(r):
+            if r["SKU"] in _hot and r.get("状態") in ("出品中", "在庫ゼロ"):
+                return float(tt.get("売れそう50選の間隔_分", 0))
             w = _wc.get(str(r.get("eBayの出品ID")), 0)
             try:
                 old = (_now.date() - _dt.date.fromisoformat((r.get("出品日") or "")[:10].replace("/", "-"))).days > 30
@@ -259,7 +263,8 @@ def main():
             return (_now - t).total_seconds() / 60 >= _iv(r) - 2
         _n0 = len(rows)
         rows = [r for r in rows if _due(r)]
-        print("品ごとの間隔：見る時期の品 %d／%d" % (len(rows), _n0))
+        rows = [r for r in rows if r["SKU"] in _hot] + [r for r in rows if r["SKU"] not in _hot]   # 売れそう50選を先に
+        print("品ごとの間隔：見る時期の品 %d／%d（売れそう50選 %d）" % (len(rows), _n0, sum(1 for r in rows if r["SKU"] in _hot)))
     # B：売れた品（受注の通知が入れる 売れたらすぐ見る）を、いちばん先に見る
     _qp = os.path.join(ROOT, "data", "判定", "売れたらすぐ見る.json")
     _sold_q = [x for x in load_json(_qp, {"待ち": []}).get("待ち", []) if x]
