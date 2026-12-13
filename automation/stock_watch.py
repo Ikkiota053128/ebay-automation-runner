@@ -230,6 +230,36 @@ def main():
                      and (tt.get("フリマも毎回", False) or not str(r.get("最後に仕入元を確認した日時", "")).startswith(today))))]
     # ↑ 11/26 22:36 オーナー「AとBやって」A：Yahoo!フリマ・ヤフオクも毎回（1日6回）見る（時刻表 在庫の監視 → フリマも毎回 true）
     rows.sort(key=lambda r: r.get("最後に仕入元を確認した日時", ""))   # 長く見ていない品から（メルカリ・Amazon は人が見る）
+    # 12/13 15:58 オーナー「全て取り入れて」（zaiko の指示書）：品ごとに見る間隔を分ける。
+    # 1点物（Yahoo!フリマ・ヤフオク）とウォッチのある品は 危ない品の間隔_分（10分）、店の品は ふつうの間隔_分（60分）、
+    # 出品から30日を超えてウォッチ0の品は 売れにくい品の間隔_分（180分）。在庫ゼロの品（戻るのを待つ）は ふつう。売れた品・読めなかった品は毎回。
+    if tt.get("品ごとの間隔"):
+        import datetime as _dt
+        _wc = (load_json(os.path.join(ROOT, "data", "判定", "ウォッチ数.json"), {}) or {}).get("数", {})
+        _unk0 = load_json(os.path.join(ROOT, "data", "在庫の監視", "読めない回数.json"), {})
+        _now = _dt.datetime.utcnow() + _dt.timedelta(hours=9)
+        def _iv(r):
+            w = _wc.get(str(r.get("eBayの出品ID")), 0)
+            try:
+                old = (_now.date() - _dt.date.fromisoformat((r.get("出品日") or "")[:10].replace("/", "-"))).days > 30
+            except ValueError:
+                old = False
+            if r.get("状態") == "出品中" and old and not w:
+                return float(tt.get("売れにくい品の間隔_分", 180))
+            if r.get("状態") == "出品中" and (w or kind_of(r.get("仕入元URL"), cfg) == "B"):
+                return float(tt.get("危ない品の間隔_分", 10))
+            return float(tt.get("ふつうの間隔_分", 60))
+        def _due(r):
+            if r.get("状態") == "売れた" or _unk0.get(r["SKU"]):
+                return True
+            try:
+                t = _dt.datetime.strptime(str(r.get("最後に仕入元を確認した日時", ""))[:16].replace("/", "-"), "%Y-%m-%d %H:%M")
+            except ValueError:
+                return True
+            return (_now - t).total_seconds() / 60 >= _iv(r) - 2
+        _n0 = len(rows)
+        rows = [r for r in rows if _due(r)]
+        print("品ごとの間隔：見る時期の品 %d／%d" % (len(rows), _n0))
     # B：売れた品（受注の通知が入れる 売れたらすぐ見る）を、いちばん先に見る
     _qp = os.path.join(ROOT, "data", "判定", "売れたらすぐ見る.json")
     _sold_q = [x for x in load_json(_qp, {"待ち": []}).get("待ち", []) if x]

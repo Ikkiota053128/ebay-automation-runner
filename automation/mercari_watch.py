@@ -74,7 +74,7 @@ def due(r):
         iv = float(tt.get("ふつうの間隔_時間", 2))   # ウォッチ数が読めないときは今までどおり
     try:
         if not WC.get(str(r.get("eBayの出品ID")), 0) and (_dt.date.today() - _dt.date.fromisoformat((r.get("出品日") or "")[:10].replace("/", "-"))).days > 30:
-            iv = float(tt.get("静かな品の間隔_時間", 6))
+            iv = float(tt.get("古い品の間隔_時間", tt.get("静かな品の間隔_時間", 6)))   # 12/13 15:58：売れにくい品（30日超・ウォッチ0）は 180分ごと
     except Exception:
         pass
     return age_h / iv   # 1 以上なら見る時期

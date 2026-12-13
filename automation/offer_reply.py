@@ -4,13 +4,40 @@
 - フロアより下 → 断る（ふつうは eBay が自動で断る）
 - data/値下げ交渉/返事.json：{"本番": false} の間はドライラン（返事はせず、予定だけ記録して知らせる）。
 - 買い手のID・名前・メッセージは読まない・記録しない（4章）。記録するのは SKU・金額・オファーの番号だけ。"""
-import os, re, sys, xml.etree.ElementTree as ET
+import datetime as dt, os, re, sys, time, xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, jst, load_json, save_json, read_ledger, settings, floor_price, best_offer_terms, num, notify, write_run, mark_started
+from stock_watch import rakuten_stock, fetch, judge as sw_judge
+from common import hand_only, ROOT, Ebay, jst, load_json, save_json, read_ledger, settings, floor_price, best_offer_terms, num, notify, write_run, mark_started
 
 NAME = "値下げ交渉の返事"
 NS = {"e": "urn:ebay:apis:eBLBaseComponents"}
 MSG = "Thank you for your offer! This is our best price. Ships from Okinawa, Japan with tracking."
+
+
+def src_ok(r, max_min=60):
+    """12/13 15:58 オーナー「全て取り入れて」（zaiko の指示書）：オファーに返事する前に仕入れ先を見る。
+    最後に見たのが max_min 分以内なら見回りの結果を使う。古ければ今読む（楽天API・商品ページ）。
+    メルカリ・ラクマ・Amazon は GitHub の見回りでしか読めないので、古ければ「読めない」（今回は返事しない）。"""
+    src = r.get("仕入元URL") or ""
+    if r.get("状態") not in ("出品中", None, ""):
+        return False, "台帳の状態が%s" % r.get("状態")
+    try:
+        seen = dt.datetime.fromisoformat(str(r.get("最後に仕入元を確認した日時", ""))[:16].replace(" ", "T"))
+        age = (dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).replace(tzinfo=None) - seen).total_seconds() / 60
+    except ValueError:
+        age = 1e9
+    if age <= max_min:
+        return True, "%d分前に見回りで確認" % age
+    if not src:
+        return None, "仕入元URLが無い"
+    if hand_only(src) or "fril.jp" in src:
+        return None, "見回りの確認が%d分前（次の見回りのあとで返事）" % min(age, 99999)
+    ok, why = rakuten_stock(src, r.get("タイトル", ""))
+    if ok == "skip":
+        code, html = fetch(src)
+        ok, why = sw_judge(code, html)
+    time.sleep(2)
+    return ok, why
 
 
 def main():
@@ -52,13 +79,19 @@ def main():
                 out["失敗"].append({"SKU": r["SKU"], "エラー": "フロアが出せない・交渉を受けない値段（人が返事）", "オファー$": op})
                 continue
             acc = float(t["autoAcceptPrice"]["value"])
-            if op >= acc:
+            ok, why = src_ok(r) if op >= fp else (True, "")
+            if ok is None:
+                out["失敗"].append({"SKU": r["SKU"], "エラー": "仕入れ先の在庫を確かめられない（%s）・次の回にもう一度" % why, "オファー$": op})
+                continue
+            if ok is False:
+                act, cp = "Decline", None
+            elif op >= acc:
                 act, cp = "Accept", None
             elif op >= fp:
                 act, cp = "Counter", acc
             else:
                 act, cp = "Decline", None
-            plan = {"SKU": r["SKU"], "オファーの番号": bid, "オファー$": op, "値段$": price, "フロア$": fp, "返事": {"Accept": "受ける", "Counter": "カウンター", "Decline": "断る"}[act],
+            plan = {"SKU": r["SKU"], "在庫": why if ok is False else "ある", "オファーの番号": bid, "オファー$": op, "値段$": price, "フロア$": fp, "返事": {"Accept": "受ける", "Counter": "カウンター", "Decline": "断る"}[act],
                     "カウンター$": cp}
             if not live:
                 out["予定"].append(plan)

@@ -4,7 +4,7 @@
 name: 値下げ交渉の返事
 on:
   schedule:
-    - cron: "47 */2 * * *"
+    - cron: "2,17,32,47 * * * *"   # 15分おき（12/13 15:58 オーナー「全て取り入れて」：返事の前に仕入れ先を見る）
   workflow_dispatch:
 permissions:
   contents: read
