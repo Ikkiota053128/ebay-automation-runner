@@ -22,6 +22,7 @@ EXTRA = ["Type", "Material", "Color", "Pattern", "Theme", "Style", "Shape", "Gla
          "Region of Origin", "Brand", "Model", "MPN", "Series", "Lens Mount", "Focal Length", "Maximum Aperture", "Megapixels",
          "Optical Zoom", "Screen Size", "Connectivity", "Battery Type", "Movement", "Display", "Case Material", "Case Size",
          "Band Material", "Water Resistance", "Department"]
+SKIP = []
 NA = re.compile(r"(?i)^(does not apply|not applicable|n/?a|na|unknown|not specified|none|-|不明)$")
 
 
@@ -77,6 +78,9 @@ def main():
     n_max = int(tt.get("件数", 5))
     days = int(tt.get("出品から_日", 1))
     models = tt.get("モデル") or ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
+    global SKIP
+    SKIP = tt.get("入れない項目") or [r"box", r"packag", r"paper", r"manual", r"booklet", r"warranty", r"certificate", r"^features?$",
+                                     r"^item (width|height|length|depth|weight)$"]
     hand = load_json(HAND, {})
     today = (dt.datetime.utcnow() + dt.timedelta(hours=9)).date()
     rows = []
@@ -160,6 +164,8 @@ def main():
             for k, vs in parse(ans):
                 # 名前のゆれをカテゴリの項目名に合わせる（大文字・小文字）
                 k2 = next((c for c in list(cat) + list(asp) if c.lower() == k.lower()), k)
+                if any(re.search(x, k2, re.I) for x in SKIP):
+                    continue   # 12/13 18:07：箱・保証書・説明書・機能・大きさは Gemini から入れない（仕入れ先の言葉からだけ）
                 cur = asp.get(k2) or []
                 if cur and not all(NA.match(str(x)) for x in cur):
                     continue   # 本当の値が入っている欄は変えない
