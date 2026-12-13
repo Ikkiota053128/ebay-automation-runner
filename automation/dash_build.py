@@ -65,6 +65,14 @@ def materials(act):
                           "v": [y.get("localizedValue") for y in (x.get("aspectValues") or [])[:60]]} for x in (a or {}).get("aspects") or []]
         except EbayError:
             pass
+    # 12/13 16:40 オーナー「ちゃっとGPTも同じ構造で」：ChatGPT の文に「カテゴリ: 名前」を入れるため、カテゴリの名前も読む（変わらないので使い回す）
+    cnames = dict(m.get("カテゴリ名") or {})
+    for cid in [c for c in cats if c not in cnames]:
+        try:
+            _, a = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_category_subtree?category_id=" + cid)
+            cnames[cid] = (((a or {}).get("categorySubtreeNode") or {}).get("category") or {}).get("categoryName", "")
+        except EbayError:
+            pass
     desc = {}
     for f in glob.glob(os.path.join(ROOT, "data", "判定", "仕入れ先の説明_*.json")):
         for k, v in (load_json(f, {}) or {}).items():
@@ -84,7 +92,7 @@ def materials(act):
     for sku, v in items.items():
         v["jp"] = jp.get(sku, "")
         v["desc"] = re.sub(r"\s+", " ", desc.get(sku, ""))[:700]
-    m = {"t": time.time(), "ct": m.get("ct") if m.get("カテゴリ") and cats == m.get("カテゴリ") else time.time(), "時刻": jst(), "品": items, "カテゴリ": cats, "jp": jp}
+    m = {"t": time.time(), "ct": m.get("ct") if m.get("カテゴリ") and cats == m.get("カテゴリ") else time.time(), "時刻": jst(), "品": items, "カテゴリ": cats, "カテゴリ名": cnames, "jp": jp}
     from common import save_json
     save_json(mp, m)
     return m
@@ -173,7 +181,7 @@ def main():
     act = [i for i in b["品"] if i["st"] == "出品中"]
     try:
         mt = materials(act)
-        ed = {"時刻": mt.get("時刻"), "品": mt.get("品", {}), "カテゴリ": mt.get("カテゴリ", {})}
+        ed = {"時刻": mt.get("時刻"), "品": mt.get("品", {}), "カテゴリ": mt.get("カテゴリ", {}), "カテゴリ名": mt.get("カテゴリ名", {})}
     except Exception as e:
         print("編集の材料が作れない", str(e)[:200])
         ed = {"品": {}, "カテゴリ": {}}

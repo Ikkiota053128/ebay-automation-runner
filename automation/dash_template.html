@@ -111,13 +111,13 @@ const V={
 function bindInv(){const draw=()=>{const q=$("#q").value.toLowerCase(),fs=$("#fs").value,fsrc=$("#fsrc").value,fo=$("#fo").value;
  let a=D["品"].filter(i=>(!fs||i.st===fs)&&(!fsrc||i.src===fsrc)&&(!q||(i.sku+" "+i.t).toLowerCase().includes(q)));
  a.sort(fo==="chk"?(x,y)=>(y.age??1e9)-(x.age??1e9):fo==="d"?(x,y)=>(y.d||"").localeCompare(x.d||""):fo==="w"?(x,y)=>y.w-x.w:(x,y)=>(x.py??1e9)-(y.py??1e9));
- $("#inv").innerHTML=`<p class="muted">${a.length}品${a.length>300?"（上から300品を表示）":""}</p>`+(fs==="出品中"?`<div class="btns"><button class="btn2" onclick="aiEdit(${JSON.stringify(a.slice(0,40).map(i=>i.sku)).replace(/"/g,"&quot;")})">✨ 表示中の上から40品を AI編集</button></div>`:"")+tbl([["SKU"],["品名"],["仕入れ先"],["見回り"],["売値","r"],["フロア","r"],["見込み利益","r"],["👀","r"],["閲覧","r"]],
- a.slice(0,300).map(i=>`<tr><td>${esc(i.sku)}<div class="muted">${esc(i.st)} ${esc(i.d)}</div>${i.st==="出品中"?`<div class="btns"><button class="btn2" onclick="openEdit('${esc(i.sku)}')">📝 編集</button><button class="btn2" onclick="aiEdit(['${esc(i.sku)}'])">✨ AI</button></div>`:""}</td><td>${i.lid?`<a href="https://www.ebay.com/itm/${i.lid}" target="_blank" rel="noopener">${esc(i.t)}</a>`:esc(i.t)}</td><td>${i.u?`<a href="${esc(i.u)}" target="_blank" rel="noopener">${esc(i.src)}</a>`:esc(i.src)}<div class="muted">${yen(i.c)}</div></td><td class="${ageCls(i.age)}">${ago(i.age)}</td><td class="r">${usd(i.p)}</td><td class="r">${usd(i.fp)}</td><td class="r">${yen(i.py)}</td><td class="r">${i.w}</td><td class="r">${i.v??"–"}</td></tr>`))};
+ $("#inv").innerHTML=`<p class="muted">${a.length}品${a.length>300?"（上から300品を表示）":""}</p>`+(fs==="出品中"?`<div class="btns"><button class="btn2" onclick="aiEdit(${JSON.stringify(a.slice(0,40).map(i=>i.sku)).replace(/"/g,"&quot;")})">🔁 表示中の上から40品をプログラムで自動の直し</button></div>`:"")+tbl([["SKU"],["品名"],["仕入れ先"],["見回り"],["売値","r"],["フロア","r"],["見込み利益","r"],["👀","r"],["閲覧","r"]],
+ a.slice(0,300).map(i=>`<tr><td>${esc(i.sku)}<div class="muted">${esc(i.st)} ${esc(i.d)}</div>${i.st==="出品中"?`<div class="btns"><button class="btn2" onclick="openEdit('${esc(i.sku)}')">📝 編集</button><button class="btn2" onclick="aiRow('${esc(i.sku)}')">✨ AI</button></div>`:""}</td><td>${i.lid?`<a href="https://www.ebay.com/itm/${i.lid}" target="_blank" rel="noopener">${esc(i.t)}</a>`:esc(i.t)}</td><td>${i.u?`<a href="${esc(i.u)}" target="_blank" rel="noopener">${esc(i.src)}</a>`:esc(i.src)}<div class="muted">${yen(i.c)}</div></td><td class="${ageCls(i.age)}">${ago(i.age)}</td><td class="r">${usd(i.p)}</td><td class="r">${usd(i.fp)}</td><td class="r">${yen(i.py)}</td><td class="r">${i.w}</td><td class="r">${i.v??"–"}</td></tr>`))};
  ["#q","#fs","#fsrc","#fo"].forEach(s=>$(s).addEventListener("input",draw));draw()}
 
 // ===== 出品の編集（12/13 16:20 オーナー「この仕組みお金かけずにつくって！出品中の商品AI編集もいれて！」） =====
 const REPO="https://github.com/Ikkiota053128/ebay-automation/issues/new";
-const EXTRA=["Brand","Model","MPN","Type","Color","Material","Features","Series","Country of Origin","Original Box","Number of Items in Set","Item Diameter","Item Height","Item Length","Item Width","Item Weight","Lens Mount","Focal Length","Maximum Aperture","Megapixels","Optical Zoom","Screen Size","Connectivity","Battery Type","Movement","Display","Case Material","Case Size","Band Material","Water Resistance","Department","Style","Vintage","Handmade","Signed","Time Period Manufactured"];
+const EXTRA=["Type","Material","Color","Pattern","Theme","Style","Shape","Glaze","Technique","Era","Time Period Manufactured","Number of Items in Set","Item Diameter","Item Height","Item Length","Item Width","Capacity","Features","Signed","Maker","Artist","Handmade","Hand Painted","Vintage","Original/Reproduction","Original Box","Occasion","Country of Origin","Region of Origin","Brand","Model","MPN","Series","Lens Mount","Focal Length","Maximum Aperture","Megapixels","Optical Zoom","Screen Size","Connectivity","Battery Type","Movement","Display","Case Material","Case Size","Band Material","Water Resistance","Department"];
 let E=null,ES=null,PEND=false,LAST="";
 async function loadEdit(){if(!E){try{E=await open_(PW,"edit.json")}catch(e){E={品:{},カテゴリ:{}}}}return E}
 // 12/13 16:30 オーナー「自動で張り付けたあと、あなたが自動で反映させて」：GitHub の鍵（この端末だけに保存）があれば Create を押さずに送る
@@ -146,7 +146,7 @@ async function openEdit(sku){await loadEdit();const m=E.品[sku];if(!m){alert("�
  <div class="btns"><button class="btn2" onclick="gpt(true)">🤖 ChatGPT（名前＋写真）</button><button class="btn2" onclick="gpt(false)">🤖 ChatGPT（名前だけ）</button><button class="btn2" onclick="lens()">🔍 Google レンズ</button><button class="btn2" onclick="window.open('https://www.google.com/search?q='+encodeURIComponent(ES.m.jp||ES.m.title),'_blank')">🔎 Google</button></div>
  <textarea id="ans" placeholder="ChatGPT の答え（項目名: 値 の行）をここに貼る"></textarea><div class="btns"><button class="btn2" onclick="putAns($('#ans').value)">項目に入れる</button></div>
  <div class="note" id="enote">「eBay に反映」を押すと GitHub の画面が開きます。「Create」を押すと10分以内に eBay に反映され、結果が Discord に届きます。</div>
- <div class="btns"><button class="btn" onclick="saveEdit()">eBay に反映</button><button class="btn2" onclick="aiEdit([ES.sku])">✨ AI編集</button><button class="btn2" onclick="closeEdit()">閉じる</button></div>`;
+ <div class="btns"><button class="btn" onclick="saveEdit()">eBay に反映</button><button class="btn2" onclick="aiOne()">✨ AI編集</button><button class="btn2" onclick="closeEdit()">閉じる</button></div>`;
  $("#et").oninput=()=>$("#tc").textContent=$("#et").value.length;
  $("#ans").addEventListener("paste",()=>setTimeout(()=>auto($("#ans").value),50));
  $("#modal").classList.remove("hide")}
@@ -165,21 +165,29 @@ function fillSrc(){const t=(ES.m.jp||"")+" "+(ES.m.desc||"");let n=0;const S=(k,
  for(const[k,v]of Object.entries(C)){if(new RegExp("(カラー|色)[:：]?\\s*"+k).test(t)){S("Color",v);break}}
  if(/自動巻/.test(t))S("Movement","Automatic");else if(/ソーラー|電波ソーラー/.test(t))S("Features","Solar Powered");
  $("#enote").textContent=n?`仕入れ先の言葉から ${n}項目を入れました（空欄と Does not apply の欄だけ）。`:"仕入れ先の言葉から、はっきり読める値はありませんでした。"}
-function prompt_(photo){const m=ES.m,cat=E.カテゴリ[m.cat]||[];const names=[...new Set(Object.keys(m.asp||{}).concat(cat.map(x=>x.n)).concat(EXTRA))].slice(0,60);
+function prompt_(photo){const m=ES.m,cat=E.カテゴリ[m.cat]||[];const names=[...new Set(Object.keys(m.asp||{}).concat(cat.map(x=>x.n)).concat(EXTRA))].slice(0,70);
+ // 12/13 16:40 オーナー「ちゃっとGPTも同じ構造で」：渡された指示書のテンプレートどおり
  return `eBay(米国)に出品する日本の品です。次の情報${photo?"と、貼り付けた写真":""}から、eBay の Item specifics をできるだけ多く(15〜25行が目安)英語で書いてください。
-出品タイトル: ${m.title}
+出品タイトル: ${m.title||""}
 仕入れ先(日本語)の商品名: ${m.jp||"(なし)"}
-仕入れ先(日本語)の説明: ${(m.desc||"").slice(0,700)}
+仕入れ先(日本語)の説明: ${String(m.desc||"(なし)").replace(/\s+/g," ").slice(0,700)}
+カテゴリ: ${(E.カテゴリ名||{})[m.cat]||m.cat||"(不明)"}
 使う項目名(この中から合うものを使い、ほかにこの品に合う eBay の項目があれば足してよい): ${names.join(", ")}
-${photo?"写真ではっきり見えること(色・形・素材・銘や印・付属品など)も使ってください。\n":""}大きさ・数(例: 6客 → Number of Items in Set: 6)も読み取ってください。
-ルール: 1行に1つ「項目名: 値」の形だけで答える(説明や前置きは書かない)。情報や写真から分からない項目・推測になる項目は書かない(うその値を書かない)。値は英語。値がいくつもあるときは「 | 」で区切る。`}
+${photo?"写真ではっきり見えること(色・柄・形・釉薬・素材・銘や印・付属品など)も使ってください。\n":""}大きさ・数(例: 6客 → Number of Items in Set: 6、サイズ6.5cm → Item Diameter: 6.5 cm)、
+作り(例: 天目 → Glaze: Tenmoku、窯変 → Technique: Yohen / Kiln Transformation)も読み取ってください。
+ルール: 1行に1つ「項目名: 値」の形だけで答える(説明や前置きは書かない)。
+情報や写真から分からない項目・推測になる項目は書かない(うその値を書かない)。値は英語。
+値がいくつもあるときは「 | 」で区切る。`}
+// 12/13 16:40 オーナー「AI編集 中身はさっき渡した内容に作って」：✨ AI編集＝仕入れ先の言葉から埋める → 写真をコピーして ChatGPT（名前＋写真）を開く → 答えをコピーして戻ると自動で項目に入れて eBay に反映
+async function aiOne(){if(!ES)return;fillSrc();await gpt(true)}
+async function aiRow(sku){await openEdit(sku);if(ES&&ES.sku===sku)await aiOne()}
 async function gpt(photo){const u=(document.querySelector(".ph img.on")||{}).dataset?.u;let note="";
  if(photo&&u){try{const r=await fetch(u,{mode:"cors"});const b=await r.blob();const bm=await createImageBitmap(b);const sc=Math.min(1,1600/Math.max(bm.width,bm.height));
   const c=document.createElement("canvas");c.width=bm.width*sc;c.height=bm.height*sc;c.getContext("2d").drawImage(bm,0,0,c.width,c.height);
   const png=await new Promise(res=>c.toBlob(res,"image/png"));await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);note="写真をコピーしました。ChatGPT の入力欄で Ctrl+V（スマホは長押し→貼り付け）を押してください。"}
   catch(e){window.open(u,"_blank");note="写真を自動でコピーできませんでした。開いた写真を右クリック（長押し）→コピーして、ChatGPT に貼ってください。"}}
  PEND=true;window.open("https://chatgpt.com/?q="+encodeURIComponent(prompt_(photo)),"_blank");
- $("#enote").textContent=(note?note+" ":"")+"答えをコピーしてこの画面に戻ると、自動で項目に入れて反映の画面を開きます。"}
+ $("#enote").textContent=(note?note+" ":"")+"ChatGPT の答えをコピーしてこの画面に戻ると、自動で項目に入れて eBay に反映します。"}
 function lens(){const u=(document.querySelector(".ph img.on")||{}).dataset?.u;if(u)window.open("https://lens.google.com/uploadbyurl?url="+encodeURIComponent(u),"_blank")}
 function parse(txt){const out=[];for(let l of String(txt).split(/\r?\n/)){l=l.replace(/^\s*([-*・•]|\d+[.)])\s*/,"").replace(/\*\*/g,"").trim();
  const m=l.match(/^([^:：]{2,65})[:：]\s*(.+)$/);if(!m)continue;const k=m[1].trim(),v=m[2].replace(/[\\¥\s]+$/,"").trim();
