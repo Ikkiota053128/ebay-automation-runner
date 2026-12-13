@@ -9,6 +9,7 @@ import datetime as dt, glob, json, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, write_run, mark_started, read_ledger, timetable
 from ai_fill import gemini
+from listing_edit import save_specs
 
 NAME = "タイトルの改善案"
 OUT = os.path.join(ROOT, "data", "判定", "タイトルの案.json")
@@ -35,8 +36,19 @@ def main():
     hot = [x.get("SKU") for x in (load_json(os.path.join(ROOT, "data", "判定", "売れそう.json"), {}) or {}).get("上位", [])]
     live = [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId") and r["SKU"] not in hand and not r["SKU"].startswith("STK-")
             and r["SKU"] not in out["案"] and r["SKU"] not in out["使えなかった"]]
-    live.sort(key=lambda r: (hot.index(r["SKU"]) if r["SKU"] in hot else 999))   # 売れそう50選を先に
-    live = live[:int(tt.get("件数", 20))]
+    # 12/13 18:53 オーナー「明日から見て約200品なおして！タイトル、アイテム詳細も全てまとめてなおして！」：
+    # 本番（時刻表 タイトルの改善案 → 本番 true）では、決まりを全部通った案をそのまま eBay に入れる。1日の上限まで・項目を埋めた品を先に。
+    done_t = set(load_json(os.path.join(ROOT, "data", "判定", "タイトルを直した.json"), {}) or {})
+    filled = set((load_json(os.path.join(ROOT, "data", "判定", "AIで埋める.json"), {}) or {}).get("済み", {}))
+    live = [r for r in live if r["SKU"] not in done_t]
+    # 12/13 18:53 オーナー「今後は出品にすべてその機能をつかいたい！」：新しく出した品（項目を埋めたあと）をいちばん先に → 売れそう50選 → ほか
+    live.sort(key=lambda r: (0 if r["SKU"] in filled else 1, "" if False else "".join(chr(255 - ord(c)) for c in (r.get("出品日") or "")[:10]),
+                             hot.index(r["SKU"]) if r["SKU"] in hot else 999))
+    day = jst()[:10]
+    if (out.get("今日") or {}).get("日") != day:
+        out["今日"] = {"日": day, "数": 0}
+    left = int(tt.get("1日の上限", 200)) - out["今日"]["数"]
+    live = live[:max(0, min(int(tt.get("件数", 20)), left))]
     models = tt.get("モデル") or ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
     eb = Ebay()
     msgs, n = [], 0
@@ -52,7 +64,7 @@ def main():
             continue
         cur = p.get("title") or ""
         asp = {k: v for k, v in (p.get("aspects") or {}).items() if v and not re.fullmatch(r"(?i)does not apply|n/?a", str(v[0]))}
-        items.append((sku, cur, asp))
+        items.append((sku, cur, asp, p.get("aspects") or {}))
     for i in range(0, len(items), B):
         grp = items[i:i + B]
         prompt = ("eBay(米国)の検索で見つけてもらいやすく、買い手が知りたいことが分かる出品タイトルを、次の %d 品それぞれに1つずつ作ってください。\n"
@@ -60,7 +72,7 @@ def main():
                   "使ってよい言葉は、その品の今のタイトルと品の項目の名前・値にある言葉だけ。ほかの言葉・盛った言葉(Rare・Limited など)・同じ言葉のくり返しは使わない。\n"
                   "型番は今のタイトルのとおりに書く。今のタイトルに Tested Working があれば、状態の前に必ず残す。最後は From Japan。\n"
                   "答え方: 品ごとに「### SKU」の行と、その次の行にタイトル1行だけ。ほかのことは書かない。\n") % len(grp)
-        for sku, cur, asp in grp:
+        for sku, cur, asp, _full in grp:
             prompt += "\n### %s\n今のタイトル: %s\n品の項目(Item specifics): %s\n" % (sku, cur, json.dumps(asp, ensure_ascii=False)[:1200])
         try:
             ans, model = gemini(prompt, None, "", models)
@@ -74,7 +86,7 @@ def main():
                 cur_s = m.group(1)
             elif cur_s and line.strip() and cur_s not in got:
                 got[cur_s] = line
-        for sku, cur, asp in grp:
+        for sku, cur, asp, full in grp:
             if sku not in got:
                 continue
             new = re.sub(r"\s+", " ", got[sku]).strip().strip('"').strip("*").strip()
@@ -112,13 +124,25 @@ def main():
                 out["使えなかった"][sku] = rec
             else:
                 out["案"][sku] = rec
-                msgs.append("%s（%d→%d文字）\n 今：%s\n 案：%s" % (sku, len(cur), len(new), cur, new))
+                if tt.get("本番"):
+                    try:
+                        chk, _ = save_specs(eb, sku, new, full)
+                        ok = (chk.get("title") or "") == new
+                        tp = os.path.join(ROOT, "data", "判定", "タイトルを直した.json")
+                        td = load_json(tp, {}); td[sku] = {"時刻": jst(), "前": cur, "後": chk.get("title"), "AI": True}; save_json(tp, td)
+                        rec["入れた"] = jst() if ok else ""
+                        msgs.append("%s %s（%d→%d文字）%s" % ("✓" if ok else "✗", sku, len(cur), len(new), new))
+                    except EbayError as e:
+                        msgs.append("✗ %s：%s" % (sku, err_text(e)[:150]))
+                else:
+                    msgs.append("%s（%d→%d文字）\n 今：%s\n 案：%s" % (sku, len(cur), len(new), cur, new))
             n += 1
+            out["今日"]["数"] += 1
         time.sleep(float(tt.get("間_秒", 5)))
 
     save_json(OUT, out)
     print("\n".join(msgs))
-    notify("【タイトルの改善案】%s　使える案 %d／%d（eBay はまだ変えていない）\n%s" % (jst(), sum(1 for m in msgs if "→" in m), n, "\n".join(msgs[:15])[:1800]))
+    notify("【タイトルの改善案】%s　使える案 %d／%d（%s）\n%s" % (jst(), sum(1 for m in msgs if "→" in m and not m.startswith("✗")), n, "eBay に入れた" if tt.get("本番") else "eBay はまだ変えていない", "\n".join(msgs[:15])[:1800]))
     write_run(NAME, True, n, 0)
     return 0
 

@@ -125,7 +125,12 @@ def main():
             age = 9999
         if age <= days or tt.get("過去の品も"):
             rows.append((0 if age <= days else (1 if r["SKU"] in hot else 2), -min(age, 9999) if age > days else 0, r))
-    rows = [r for _, _, r in sorted(rows, key=lambda x: (x[0], x[1]))][:n_max]
+    # 12/13 18:53 オーナー「明日から見て約200品なおして！」：1日（日本時間）に直す数の上限（時刻表 AIで項目を埋める → 1日の上限）
+    day = jst()[:10]
+    if (cfg.get("今日") or {}).get("日") != day:
+        cfg["今日"] = {"日": day, "数": 0}
+    left = int(tt.get("1日の上限", 200)) - cfg["今日"]["数"]
+    rows = [r for _, _, r in sorted(rows, key=lambda x: (x[0], x[1]))][:max(0, min(n_max, left))]
     if not rows:
         print("新しく出した品なし")
         save_json(CFG_P, cfg)
@@ -256,6 +261,7 @@ def main():
                     cfg["済み"][sku] = {"時刻": jst(), "モデル": model, "足した": []}
                     msgs.append("・%s：足せる項目なし" % sku)
                 n_done += 1
+                cfg["今日"]["数"] += 1
             except EbayError as e:
                 errs += 1
                 msgs.append("✗ %s：%s" % (sku, err_text(e)[:200]))
