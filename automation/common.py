@@ -325,10 +325,45 @@ def fee_extra(cfg=None):
         return 0.0
 
 
+def cur_fx(cfg=None, row=None):
+    """12/13 15:58 オーナー「全て取り入れて」（zaiko の指示書）：為替を毎日読む。
+    店の設定 値付けの式_第5章 → 為替は毎日読んだ値 が true のときは data/為替.json の「使う値」（本当の為替より少し円高側）を全部の品に使う。
+    false のときは今までどおり（台帳の品はその品の出品時の為替、なければ 為替_円per米ドル）。"""
+    cfg = cfg or settings()
+    f = cfg.get("値付けの式_第5章", {})
+    if f.get("為替は毎日読んだ値"):
+        v = num((load_json(os.path.join(ROOT, "data", "為替.json"), {}) or {}).get("使う値"))
+        if v:
+            return v
+        return f.get("為替_読めないとき", 150)
+    return (num(row.get("為替")) if row else None) or f.get("為替_円per米ドル")
+
+
+def tidy_price(p, fp=None, cap=None, cfg=None):
+    """12/13 15:58（zaiko の指示書）：値段の仕上げ。利益率の上限（cap の値段）より高くしない・$xx.99 にそろえる。
+    どちらも店の設定 値付けの式_第5章 の 利益率の上限・値段を99にそろえる で入れる（無ければ何もしない）。フロアより下にはしない。"""
+    import math
+    if p is None:
+        return None
+    f = (cfg or settings()).get("値付けの式_第5章", {})
+    if f.get("利益率の上限") and cap and (not fp or cap >= fp) and p > cap:
+        p = cap
+    if f.get("値段を99にそろえる"):
+        q = math.floor(p) + 0.99
+        if q > p + 1e-9:
+            q -= 1
+        if fp and q < fp - 1e-9:
+            q = math.floor(fp) + 0.99
+            if q < fp - 1e-9:
+                q += 1
+        p = round(q, 2)
+    return p
+
+
 def floor_price(row, cfg):
     """利益の条件（率5%・1,500円）を満たす一番安い売値（ドル）。必要な値が欠けていれば None。"""
     f = cfg.get("値付けの式_第5章", {})
-    fx = num(row.get("為替")) or f.get("為替_円per米ドル")
+    fx = cur_fx(cfg, row)
     fee, duty = pct(row.get("手数料率")), pct(row.get("関税率"))
     fee = None if fee is None else fee + fee_extra(cfg)
     cost, ship = num(row.get("仕入値(円)")), num(row.get("出品時の海外送料(円)"))
@@ -347,7 +382,7 @@ def floor_price(row, cfg):
 def price_at_rate(row, cfg, rate):
     """利益率が rate になる売値（ドル）。値が欠けていれば None。"""
     f = cfg.get("値付けの式_第5章", {})
-    fx = num(row.get("為替")) or f.get("為替_円per米ドル")
+    fx = cur_fx(cfg, row)
     fee, duty = pct(row.get("手数料率")), pct(row.get("関税率"))
     fee = None if fee is None else fee + fee_extra(cfg)
     cost, ship = num(row.get("仕入値(円)")), num(row.get("出品時の海外送料(円)"))
@@ -377,7 +412,7 @@ def best_offer_terms(row, cfg, price, fp=None, textbook=None):
 
 def profit_yen(price, row, cfg):
     f = cfg.get("値付けの式_第5章", {})
-    fx = num(row.get("為替")) or f.get("為替_円per米ドル")
+    fx = cur_fx(cfg, row)
     return price * fx * (1 - pct(row.get("手数料率")) - fee_extra(cfg) - pct(row.get("関税率"))) - num(row.get("仕入値(円)")) \
         - num(row.get("出品時の海外送料(円)")) - (num(row.get("固定費(円)")) or 0) - (num(row.get("国内送料(円)")) or 0)
 

@@ -7,7 +7,7 @@
 #  時刻表.json の「実行」が false の間はドライラン（eBayは読むだけ。変える案を data/値段の調整/ に書いて知らせる）
 import datetime as dt, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (best_offer_terms, ROOT, Ebay, EbayError, err_text, floor_price, profit_yen, num, now, jst, settings, timetable, notify, notify_once_a_day,
+from common import (best_offer_terms, price_at_rate, tidy_price, ROOT, Ebay, EbayError, err_text, floor_price, profit_yen, num, now, jst, settings, timetable, notify, notify_once_a_day,
                     read_ledger, save_ledger, is_target, write_run, mark_started, browse_stopped, browse_stop, usual_ok,
                     usual_add, load_json, save_json)
 
@@ -235,6 +235,15 @@ def main():
                     can_browse = False
                 why = err_text(e)
         act, new = decide(r, price, floor, age_days(r, sold), comp, cfg)
+        # 12/13 15:58（zaiko の指示書）：利益率の上限より高い品は上限の値段まで下げる・$xx.99 にそろえる（店の設定で入れたときだけ）
+        _f = cfg.get("値付けの式_第5章", {})
+        _cap = price_at_rate(r, cfg, _f["利益率の上限"]) if _f.get("利益率の上限") else None
+        if act == "変更なし" and _cap and _cap >= floor and price > _cap + 0.5:
+            act, new = "値下げ（利益率%d%%の上限）" % round(_f["利益率の上限"] * 100), _cap
+        if new is not None:
+            new = tidy_price(new, floor, _cap, cfg)
+            if abs(new - price) < 0.01:
+                act, new = "変更なし", None
         plan.append({"SKU": r["SKU"], "出品ID": r.get("eBayの出品ID"), "判定": act, "今$": price, "案$": new,
                      "最低利益$": floor, "競合": why, "利益(円)_今": round(profit_yen(price, r, cfg)),
                      "利益(円)_案": round(profit_yen(new, r, cfg)) if new else None})
