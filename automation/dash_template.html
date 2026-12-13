@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>ihdj_81 管理画面</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#1c2430;--sub:#5d6775;--line:#e3ded3;--navy:#13294b;--or:#ef7a2a;--ok:#1f8a4c;--warn:#b7791f;--bad:#c0392b;--chip:#eef1f6}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--card:#1b1f24;--ink:#e8ebef;--sub:#9aa3ad;--line:#2b3138;--navy:#9db8e8;--or:#f29a5c;--ok:#4cc27e;--warn:#e0b050;--bad:#ef6b5b;--chip:#252b33}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
+header{background:var(--navy);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+@media (prefers-color-scheme:dark){header{color:#121417}}
+header b{font-size:17px}header small{opacity:.85}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+nav button{flex:none;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:14px;cursor:pointer}
+nav button.on{background:var(--or);border-color:var(--or);color:#fff}
+main{padding:16px;max-width:1100px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.k .n{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}.k .l{color:var(--sub);font-size:13px}
+h2{font-size:16px;margin:22px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+table{width:100%;border-collapse:collapse;font-size:13.5px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--sub);font-weight:600;background:var(--chip);position:sticky;top:0}td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+.wrap{overflow-x:auto}
+.b{display:inline-block;border-radius:6px;padding:1px 7px;font-size:12px;background:var(--chip)}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+a{color:var(--navy)}@media (prefers-color-scheme:dark){a{color:var(--navy)}}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+input[type=search]{flex:1;min-width:180px}
+.login{max-width:360px;margin:15vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
+.login input{width:100%;margin:10px 0}.btn{background:var(--or);color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}
+.muted{color:var(--sub);font-size:13px}.hide{display:none}
+</style>
+</head>
+<body>
+<div id="login" class="login">
+  <b>ihdj_81 管理画面</b>
+  <p class="muted">パスワード（GitHub の Secret「DASH_PASS」に入れた文字）を入れてください。</p>
+  <input id="pw" type="password" autocomplete="current-password" placeholder="パスワード">
+  <label class="muted"><input id="keep" type="checkbox"> この端末で覚える</label><br><br>
+  <button class="btn" id="go">開く</button>
+  <p id="err" class="bad"></p>
+</div>
+<div id="app" class="hide">
+<header><div><b>ihdj_81 管理画面</b> <small id="at"></small></div>
+<div><a style="color:inherit" href="https://github.com/Ikkiota053128/ebay-automation/issues/new?title=%E5%87%BA%E5%93%81" target="_blank" rel="noopener">＋ 出品を送る</a> · <a style="color:inherit" href="#" id="out">閉じる</a></div></header>
+<nav id="tabs"></nav>
+<main id="view"></main>
+</div>
+<script>
+const $=s=>document.querySelector(s);let D=null;
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const yen=n=>n==null?"–":Math.round(n).toLocaleString()+"円";const usd=n=>n==null||n===""?"–":"$"+Number(n).toFixed(2);
+const ago=m=>m==null?"–":m<60?m+"分前":m<1440?Math.round(m/60)+"時間前":Math.round(m/1440)+"日前";
+async function open_(pw){
+  const r=await fetch("data.json?"+Date.now());const j=await r.json();
+  const k0=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
+  const k=await crypto.subtle.deriveKey({name:"PBKDF2",salt:b64(j.s),iterations:200000,hash:"SHA-256"},k0,{name:"AES-GCM",length:256},false,["decrypt"]);
+  const p=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(j.i)},k,b64(j.c));
+  return JSON.parse(new TextDecoder().decode(p));
+}
+async function tryOpen(pw,keep){
+  try{D=await open_(pw)}catch(e){$("#err").textContent="開けませんでした（パスワードがちがうか、まだ画面が作られていません）";return}
+  try{keep?localStorage.setItem("dp",pw):sessionStorage.setItem("dp",pw)}catch(e){}
+  $("#login").classList.add("hide");$("#app").classList.remove("hide");$("#at").textContent="更新 "+D["時刻"];show(cur);
+}
+$("#go").onclick=()=>tryOpen($("#pw").value,$("#keep").checked);
+$("#pw").addEventListener("keydown",e=>{if(e.key==="Enter")$("#go").click()});
+$("#out").onclick=e=>{e.preventDefault();try{localStorage.removeItem("dp");sessionStorage.removeItem("dp")}catch(x){}location.reload()};
+const TABS=["概要","在庫","仕入れ先","売れそう","改善案","判定","仕事","設定"];let cur="概要";
+$("#tabs").innerHTML=TABS.map(t=>`<button data-t="${t}">${t}</button>`).join("");
+$("#tabs").onclick=e=>{if(e.target.dataset.t)show(e.target.dataset.t)};
+function show(t){cur=t;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));if(D)$("#view").innerHTML=V[t]();if(t==="在庫")bindInv()}
+const tbl=(h,rows)=>`<div class="card wrap"><table><thead><tr>${h.map(x=>`<th class="${x[1]||""}">${x[0]}</th>`).join("")}</tr></thead><tbody>${rows.join("")||`<tr><td colspan="${h.length}" class="muted">ありません</td></tr>`}</tbody></table></div>`;
+const ageCls=m=>m==null?"bad":m<=60?"ok":m<=180?"warn":"bad";
+const V={
+"概要":()=>{const n=D["数"];const f=D["為替"];
+ const runs=Object.entries(D["仕事"]).filter(([k,v])=>v["止まり判定_時間"]);const stale=runs.filter(([k,v])=>{const t=v["成功"];if(!t)return true;const m=(Date.now()-new Date(t.replace(" ","T")+":00+09:00"))/36e5;return m>v["止まり判定_時間"]});
+ return `<div class="grid">${Object.entries(n).map(([k,v])=>`<div class="k"><div class="n">${k.includes("$")?(v==null?"–":"$"+Number(v).toLocaleString()):v??"–"}</div><div class="l">${k.replace("$","")}</div></div>`).join("")}
+ <div class="k"><div class="n">${f["使う値"]??"–"}</div><div class="l">為替（今 ${f["今の値"]??"–"}円・${f["値付けに使う"]?"値付けに使用中":"まだ使っていない／今は "+f["今までの値"]+"円"}）</div></div>
+ <div class="k"><div class="n ${stale.length?"bad":"ok"}">${stale.length?stale.length+"個":"OK"}</div><div class="l">止まっている仕事</div></div></div>
+ ${stale.length?`<h2>止まっている仕事</h2>`+tbl([["仕事"],["最後に成功"]],stale.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v["成功"]||"–")}</td></tr>`)):""}
+ <h2>仕入れ先ごとの見回り</h2>${V["仕入れ先"]()}`},
+"在庫":()=>`<div class="tools"><input type="search" id="q" placeholder="SKU・品名で探す"><select id="fs"><option>出品中</option><option>在庫ゼロ</option><option>売れた</option><option value="">すべて</option></select><select id="fsrc"><option value="">仕入れ先：すべて</option>${Object.keys(D["仕入れ先"]).map(s=>`<option>${esc(s)}</option>`).join("")}</select><select id="fo"><option value="chk">見回りが古い順</option><option value="d">新しい出品順</option><option value="w">ウォッチの多い順</option><option value="py">利益の少ない順</option></select></div><div id="inv"></div>`,
+"仕入れ先":()=>tbl([["仕入れ先"],["出品中","r"],["1時間以内に確認","r"],["いちばん古い","r"],["在庫ゼロ","r"]],Object.entries(D["仕入れ先"]).sort((a,b)=>b[1]["出品中"]-a[1]["出品中"]).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="r">${v["出品中"]}</td><td class="r">${v["1時間以内"]}</td><td class="r ${ageCls(v["いちばん古い_分"])}">${ago(v["いちばん古い_分"])}</td><td class="r">${v["在庫ゼロ"]}</td></tr>`)),
+"売れそう":()=>`<p class="muted">点数＝ウォッチ×10＋30日の閲覧＋オファー×20（毎日 21:07 に作り直し）</p>`+tbl([["SKU"],["品名"],["点数","r"],["ウォッチ","r"],["閲覧","r"],["オファー","r"],["売値","r"]],D["売れそう"].map(x=>`<tr><td>${esc(x.SKU)}${x["状態"]==="在庫ゼロ"?' <span class="b bad">在庫ゼロ</span>':""}</td><td><a href="https://www.ebay.com/itm/${x["出品ID"]}" target="_blank" rel="noopener">${esc(x["タイトル"])}</a>${x["代わりの仕入れ先"]?`<div class="muted">${esc(x["代わりの仕入れ先"]).replace(/\n/g,"<br>")}</div>`:""}</td><td class="r">${x["点数"]}</td><td class="r">${x["ウォッチ"]}</td><td class="r">${x["閲覧30日"]}</td><td class="r">${x["オファー"]}</td><td class="r">${usd(x["売値$"])}</td></tr>`)),
+"改善案":()=>`<p class="muted">出品から14日以上・30日の閲覧10回未満の品（毎日 6:17）。直すのはオーナーが言ってから。</p>`+tbl([["SKU"],["タイトル"],["閲覧","r"],["直す案"]],D["改善案"].map(x=>`<tr><td>${esc(x.SKU)}</td><td>${esc(x["タイトル"])}</td><td class="r">${x["閲覧30日"]}</td><td>${(x["直す案"]||[]).map(t=>`<span class="b">${esc(t)}</span>`).join(" ")}</td></tr>`)),
+"判定":()=>`<p class="muted">最近の判定と出品（約24時間）で出さなかった理由の多い順</p>`+tbl([["理由"],["数","r"]],D["見送りの理由"].map(([k,v])=>`<tr><td>${esc(k)}</td><td class="r">${v}</td></tr>`)),
+"仕事":()=>tbl([["仕事"],["最後に動いた"],["最後に成功"],["件数","r"],["エラー","r"]],Object.entries(D["仕事"]).sort().map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v["最後"]||"–")}</td><td>${esc(v["成功"]||"–")}</td><td class="r">${v["件数"]??"–"}</td><td class="r ${v["エラー"]?"bad":""}">${v["エラー"]??"–"}</td></tr>`)),
+"設定":()=>{const s=D["設定"],p=D["下見"];return tbl([["設定"],["今の値"]],Object.entries(s).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v??"（使っていない）")}</td></tr>`))+
+ (p&&p["時刻"]?`<h2>為替・利益率の上限・.99 を入れたときの下見（${esc(p["時刻"])}）</h2>`+tbl([["項目"],["数","r"]],Object.entries(p).filter(([k])=>k!=="時刻"&&typeof p[k]!=="object").map(([k,v])=>`<tr><td>${esc(k)}</td><td class="r">${v}</td></tr>`)):"")+
+ `<p class="muted">設定を変えるときは、チャットで Claude に言ってください（この画面は見るだけです）。</p>`}
+};
+function bindInv(){const draw=()=>{const q=$("#q").value.toLowerCase(),fs=$("#fs").value,fsrc=$("#fsrc").value,fo=$("#fo").value;
+ let a=D["品"].filter(i=>(!fs||i.st===fs)&&(!fsrc||i.src===fsrc)&&(!q||(i.sku+" "+i.t).toLowerCase().includes(q)));
+ a.sort(fo==="chk"?(x,y)=>(y.age??1e9)-(x.age??1e9):fo==="d"?(x,y)=>(y.d||"").localeCompare(x.d||""):fo==="w"?(x,y)=>y.w-x.w:(x,y)=>(x.py??1e9)-(y.py??1e9));
+ $("#inv").innerHTML=`<p class="muted">${a.length}品${a.length>300?"（上から300品を表示）":""}</p>`+tbl([["SKU"],["品名"],["仕入れ先"],["見回り"],["売値","r"],["フロア","r"],["見込み利益","r"],["👀","r"],["閲覧","r"]],
+ a.slice(0,300).map(i=>`<tr><td>${esc(i.sku)}<div class="muted">${esc(i.st)} ${esc(i.d)}</div></td><td>${i.lid?`<a href="https://www.ebay.com/itm/${i.lid}" target="_blank" rel="noopener">${esc(i.t)}</a>`:esc(i.t)}</td><td>${i.u?`<a href="${esc(i.u)}" target="_blank" rel="noopener">${esc(i.src)}</a>`:esc(i.src)}<div class="muted">${yen(i.c)}</div></td><td class="${ageCls(i.age)}">${ago(i.age)}</td><td class="r">${usd(i.p)}</td><td class="r">${usd(i.fp)}</td><td class="r">${yen(i.py)}</td><td class="r">${i.w}</td><td class="r">${i.v??"–"}</td></tr>`))};
+ ["#q","#fs","#fsrc","#fo"].forEach(s=>$(s).addEventListener("input",draw));draw()}
+try{const k=localStorage.getItem("dp")||sessionStorage.getItem("dp");if(k)tryOpen(k,!!localStorage.getItem("dp"))}catch(e){}
+</script>
+</body>
+</html>

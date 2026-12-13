@@ -1,0 +1,49 @@
+# 管理画面（30分おき 毎時25分・55分。12/13 15:58 オーナー「管理画面も作って！」。cron は UTC）
+# データ置き場（非公開）の台帳と記録から画面のデータを作り、パスワード（Secret DASH_PASS）で暗号にして GitHub Pages に置く。
+# 公開のログには中身を出さない。Pages を使うには、リポジトリの Settings → Pages → Source を「GitHub Actions」にする（オーナーが1回だけ）。
+name: 管理画面
+on:
+  schedule:
+    - cron: "25,55 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: dash
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Ikkiota053128/ebay-automation
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data_repo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 画面のデータを作る
+        id: b
+        env:
+          LEDGER_ROOT: ${{ github.workspace }}/data_repo
+          DASH_PASS: ${{ secrets.DASH_PASS }}
+          DASH_OUT: _site
+        run: |
+          pip -q install cryptography
+          python3 automation/dash_build.py > /dev/null 2>&1 || { echo "画面を作れなかった"; exit 1; }
+          if [ -f _site/data.json ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "DASH_PASS が無いので画面は作っていない"; fi
+      - if: steps.b.outputs.ok == '1'
+        uses: actions/configure-pages@v5
+      - if: steps.b.outputs.ok == '1'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - if: steps.b.outputs.ok == '1'
+        uses: actions/deploy-pages@v4
