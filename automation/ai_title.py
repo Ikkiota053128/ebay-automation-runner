@@ -70,7 +70,7 @@ def main():
         prompt = ("eBay(米国)の検索で見つけてもらいやすく、買い手が知りたいことが分かる出品タイトルを、次の %d 品それぞれに1つずつ作ってください。\n"
                   "決まり: 形は「ブランド名 型番 シリーズ名 商品の種類 特徴 状態 付属品 From Japan」。75〜80文字(80文字を超えない)。\n"
                   "使ってよい言葉は、その品の今のタイトルと品の項目の名前・値にある言葉だけ。ほかの言葉・盛った言葉(Rare・Limited など)・同じ言葉のくり返しは使わない。\n"
-                  "型番は今のタイトルのとおりに書く。今のタイトルに Tested Working があれば、状態の前に必ず残す。最後は From Japan。\n"
+                  "今のタイトルの言葉は1つも消さずに、全部そのまま残し、言葉を足すだけにする（Used・New・Solar・Men's・Made in Japan なども残す）。型番は今のタイトルのとおりに書く。今のタイトルに Tested Working があれば、状態の前に必ず残す。最後は From Japan。\n"
                   "答え方: 品ごとに「### SKU」の行と、その次の行にタイトル1行だけ。ほかのことは書かない。\n") % len(grp)
         for sku, cur, asp, _full in grp:
             prompt += "\n### %s\n今のタイトル: %s\n品の項目(Item specifics): %s\n" % (sku, cur, json.dumps(asp, ensure_ascii=False)[:1200])
@@ -114,6 +114,15 @@ def main():
             dup = [w for w in set(words(new)) if words(new).count(w) > max(1, cw.count(w)) and not re.fullmatch(r"[-/&]|w/", w)]
             if dup:
                 why.append("同じ言葉のくり返し：" + " ".join(dup[:4]))
+            # 12/13 19:05 AIのまちがいの対策：今のタイトルの言葉は1つも消さない（足すだけ）。Used・Solar・Men's・Made in Japan などを消していた
+            nw = {w.lower().strip("()") for w in words(new)}
+            SYN = {"watch": ("wristwatch",), "camera": ("camcorder",)}
+            lost = [w for w in cw if w.lower().strip("()") not in nw
+                    and not any(x in nw for x in SYN.get(w.lower(), ()))]
+            if lost:
+                why.append("今の言葉が消えた：" + " ".join(lost[:6]))
+            if re.search(r"(?i)\bages?\b|\bband\b|\bstrap\b", new) and not re.search(r"(?i)\bages?\b|\bband\b|\bstrap\b", cur):
+                why.append("品の種類が変わる言葉（Ages・Band・Strap）")
             if re.search(r"(?i)\b1 unit\b|\bunit quantity\b", new):
                 why.append("意味の無い言葉（1 Unit）")
             if len(new) <= len(cur):
