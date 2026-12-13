@@ -9,7 +9,7 @@
 - 結果：data/判定/自分で足す欄_結果.json。保存（PUT）のあと読み直して確かめる。"""
 import collections, os, re, sys, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger, settings, timetable
+from common import only_skus, hand_fixed, ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger, settings, timetable
 import comp_fill
 
 P = os.path.join(ROOT, "data", "判定", "自分で足す欄.json")
@@ -27,6 +27,11 @@ def main():
     live = bool(cfg.get("本番"))
     eb = Ebay()
     rows = read_ledger()
+    _ONLY, _HAND = only_skus(), hand_fixed()
+    if _ONLY:
+        rows = [r for r in rows if r.get("SKU") in _ONLY]
+        live = True
+
     me = (settings().get("店", {}) or {}).get("セラー名", "ihdj_81").lower()
     my_ids = {r.get("eBayの出品ID") for r in rows}
     floor = int((timetable("判定と出品") or {}).get("Browseの残りの下限", 300)) + 100
@@ -51,7 +56,9 @@ def main():
             out["Browseの下限で止めた"] = True
             break
         sku = r["SKU"]
-        d0 = done.get(sku, {})
+        d0 = ({} if sku in _ONLY else done.get(sku, {}))
+        if sku in _HAND and not _ONLY:
+            continue
         if d0.get("直した日時") or d0.get("失敗", 0) >= 2 or (live and d0.get("足すものなし")):
             continue
         out["見た"] += 1

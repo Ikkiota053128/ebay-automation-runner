@@ -11,7 +11,7 @@
 - 結果は data/判定/項目の直し_結果.json。保存（PUT）のあと読み直して確かめる（10章 3）。"""
 import json, os, re, sys, time, unicodedata, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger
+from common import only_skus, hand_fixed, ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger
 import cond_note, title_make
 
 CL = {"Content-Language": "en-US"}
@@ -134,6 +134,11 @@ t_end = time.time() + 60 * float(cfg.get("時間の上限_分", 22))
 n_max = int(cfg.get("件数", 20))
 meta_cache = {}
 rows = [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId") and not r["SKU"].startswith("STK-")]
+_ONLY, _HAND = only_skus(), hand_fixed()
+if _ONLY:
+    rows = [r for r in rows if r.get("SKU") in _ONLY]
+    live = True
+
 # 12/05 21:59 オーナー「これから出品する商品も出品商品詳細全て記入して！」：
 # 判定と出品・一括の出品のすぐあとに、出したばかりの品（出品日が今日か昨日）だけを本番・NAありで埋める（AF_NEW=1）
 if os.environ.get("AF_NEW"):
@@ -154,7 +159,9 @@ for r in rows:
     sku = r["SKU"]
     if sku in set(cfg.get("除く") or []):   # カテゴリのまちがいの品は、カテゴリを直してから
         continue
-    d0 = done.get(sku, {})
+    d0 = ({} if sku in _ONLY else done.get(sku, {}))
+    if sku in _HAND and not _ONLY:
+        continue
     NA = bool(cfg.get("空欄をNAで埋める"))
     RM = cfg.get("NAを外す")   # 12/13 09:46 オーナー「出品中のNAやめて、正確に情報いれて！」：NA の欄を外し、本当の値が分かる欄だけ入れる（版ごとに1回）
     if RM:

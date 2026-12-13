@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     environment:
       name: github-pages
     steps:
@@ -34,6 +34,9 @@ jobs:
         env:
           LEDGER_ROOT: ${{ github.workspace }}/data_repo
           DASH_PASS: ${{ secrets.DASH_PASS }}
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          EBAY_REFRESH_TOKEN: ${{ secrets.EBAY_REFRESH_TOKEN }}
           DASH_OUT: _site
         run: |
           pip -q install cryptography

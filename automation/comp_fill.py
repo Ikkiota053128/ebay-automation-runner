@@ -10,7 +10,7 @@
 - Browse の残りが下限（時刻表 判定と出品 → Browseの残りの下限・ふだん300）＋100 を切ったら止める。"""
 import collections, os, re, sys, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger, save_ledger, settings, timetable
+from common import only_skus, hand_fixed, ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger, save_ledger, settings, timetable
 import judge, title_make
 
 CL = {"Content-Language": "en-US"}
@@ -95,6 +95,11 @@ def main():
     live = bool(cfg.get("本番"))
     eb = Ebay()
     rows = read_ledger()
+    _ONLY, _HAND = only_skus(), hand_fixed()
+    if _ONLY:
+        rows = [r for r in rows if r.get("SKU") in _ONLY]
+        live = True
+
     by = {r["SKU"]: r for r in rows}
     me = (settings().get("店", {}) or {}).get("セラー名", "ihdj_81").lower()
     my_ids = {r.get("eBayの出品ID") for r in rows}
@@ -122,7 +127,9 @@ def main():
             out["Browseの下限で止めた"] = True
             break
         sku = r["SKU"]
-        d0 = done.get(sku, {})
+        d0 = ({} if sku in _ONLY else done.get(sku, {}))
+        if sku in _HAND and not _ONLY:
+            continue
         # 12/05 08:29 オーナー「OK」：NA で埋めた欄を競合の本当の値に置きかえるため、前に見た品をもう1回見る（「やり直し」の印ごとに1回）
         _redo = cfg.get("やり直し")
         if _redo and d0.get("やり直し") != _redo and d0.get("失敗", 0) < 2:

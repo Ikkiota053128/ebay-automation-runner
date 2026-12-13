@@ -8,7 +8,7 @@
 - 結果は data/判定/説明の直し_結果.json。"""
 import html as H, json, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger
+from common import only_skus, hand_fixed, ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger
 
 CL = {"Content-Language": "en-US"}
 P = os.path.join(ROOT, "data", "判定", "説明の直し.json")
@@ -98,6 +98,11 @@ t_end = time.time() + 60 * float(cfg.get("時間の上限_分", 22))
 n_max = int(cfg.get("件数", 20))
 wd = set(load_json(os.path.join(ROOT, "data", "判定", "取り下げ.json"), {}).get("待ち") or [])
 rows = [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId") and not r["SKU"].startswith("STK-") and r["SKU"] not in wd]
+_ONLY, _HAND = only_skus(), hand_fixed()
+if _ONLY:
+    rows = [r for r in rows if r.get("SKU") in _ONLY]
+    live = True
+
 first = list(cfg.get("先に") or [])
 rows.sort(key=lambda r: (r["SKU"] not in first, first.index(r["SKU"]) if r["SKU"] in first else 0))
 for r in rows:
@@ -107,7 +112,9 @@ for r in rows:
     if len(out["直した"]) + len(out["予定"]) >= n_max:
         break
     sku = r["SKU"]
-    d0 = done.get(sku, {})
+    d0 = ({} if sku in _ONLY else done.get(sku, {}))
+    if sku in _HAND and not _ONLY:
+        continue
     ver = cfg.get("版", "")   # 12/10：説明の形が新しくなったら（版）、前に直した品ももう1回直す
     if (d0.get("直した日時") and d0.get("版", "") == ver) or (d0.get("失敗", 0) >= 2 and d0.get("版", "") == ver):
         continue

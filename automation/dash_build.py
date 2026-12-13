@@ -26,6 +26,70 @@ def age_min(t):
     return round(((dt.datetime.utcnow() + dt.timedelta(hours=9)) - dt.datetime(*map(int, m.groups()))).total_seconds() / 60)
 
 
+def materials(act):
+    """出品の編集の材料（12/13 16:20）：出品中の品の今のタイトル・項目・写真・カテゴリ、カテゴリの項目一覧、仕入れ先の商品名・説明。
+    eBay から読むのは3時間に1回（data/判定/編集の材料.json に写し）・カテゴリの項目一覧は7日使い回す。"""
+    import time
+    from common import Ebay, EbayError
+    mp = os.path.join(ROOT, "data", "判定", "編集の材料.json")
+    m = load_json(mp, {}) or {}
+    if m.get("t", 0) > time.time() - 3 * 3600 and set(i["sku"] for i in act) <= set(m.get("品", {})):
+        return m
+    eb = Ebay()
+    if not eb.ready():
+        return m
+    items, cats = {}, m.get("カテゴリ", {}) if m.get("ct", 0) > time.time() - 7 * 86400 else {}
+    skus = [i["sku"] for i in act]
+    for k in range(0, len(skus), 25):
+        try:
+            _, res = eb.call("POST", "/sell/inventory/v1/bulk_get_inventory_item", {"requests": [{"sku": x} for x in skus[k:k + 25]]})
+        except EbayError:
+            continue
+        for x in (res or {}).get("responses") or []:
+            p = (x.get("inventoryItem") or {}).get("product") or {}
+            items[x.get("sku")] = {"title": p.get("title", ""), "asp": p.get("aspects") or {}, "img": (p.get("imageUrls") or [])[:12]}
+    led = {r["SKU"]: r for r in read_ledger()}
+    for sku in skus:
+        if sku not in items:
+            continue
+        try:
+            offs = [o for o in eb.offers_of(sku) if o.get("offerId") == led.get(sku, {}).get("offerId")]
+            items[sku]["cat"] = offs[0].get("categoryId") if offs else ""
+        except EbayError:
+            items[sku]["cat"] = (m.get("品", {}).get(sku) or {}).get("cat", "")
+    for cid in {v.get("cat") for v in items.values() if v.get("cat")} - set(cats):
+        try:
+            _, a = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_item_aspects_for_category?category_id=" + cid)
+            cats[cid] = [{"n": x["localizedAspectName"], "req": bool((x.get("aspectConstraint") or {}).get("aspectRequired")),
+                          "free": (x.get("aspectConstraint") or {}).get("aspectMode") != "SELECTION_ONLY",
+                          "v": [y.get("localizedValue") for y in (x.get("aspectValues") or [])[:60]]} for x in (a or {}).get("aspects") or []]
+        except EbayError:
+            pass
+    desc = {}
+    for f in glob.glob(os.path.join(ROOT, "data", "判定", "仕入れ先の説明_*.json")):
+        for k, v in (load_json(f, {}) or {}).items():
+            if isinstance(v, dict) and v.get("説明"):
+                desc[k] = v["説明"]
+    jp = (m.get("jp") or {})
+    want = {sku: led.get(sku, {}).get("仕入元URL") for sku in skus if sku not in jp}
+    urls = {u: s for s, u in want.items() if u}
+    for f in sorted(glob.glob(os.path.join(ROOT, "data", "判定", "記録", "*.json")))[::-1][:400]:
+        if not urls:
+            break
+        d = load_json(f, [])
+        for x in (d if isinstance(d, list) else d.get("結果", [])):
+            u = x.get("url")
+            if u in urls and x.get("仕入元の商品名"):
+                jp[urls.pop(u)] = x["仕入元の商品名"]
+    for sku, v in items.items():
+        v["jp"] = jp.get(sku, "")
+        v["desc"] = re.sub(r"\s+", " ", desc.get(sku, ""))[:700]
+    m = {"t": time.time(), "ct": m.get("ct") if m.get("カテゴリ") and cats == m.get("カテゴリ") else time.time(), "時刻": jst(), "品": items, "カテゴリ": cats, "jp": jp}
+    from common import save_json
+    save_json(mp, m)
+    return m
+
+
 def build():
     cfg = settings()
     led = read_ledger()
@@ -105,7 +169,16 @@ def build():
 def main():
     pw = os.environ.get("DASH_PASS", "")
     os.makedirs(OUT, exist_ok=True)
-    data = json.dumps(build(), ensure_ascii=False).encode()
+    b = build()
+    act = [i for i in b["品"] if i["st"] == "出品中"]
+    try:
+        mt = materials(act)
+        ed = {"時刻": mt.get("時刻"), "品": mt.get("品", {}), "カテゴリ": mt.get("カテゴリ", {})}
+    except Exception as e:
+        print("編集の材料が作れない", str(e)[:200])
+        ed = {"品": {}, "カテゴリ": {}}
+    data = json.dumps(b, ensure_ascii=False).encode()
+    edata = json.dumps(ed, ensure_ascii=False).encode()
     tpl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dash_template.html"), encoding="utf-8").read()
     if not pw:
         print("DASH_PASS が無いので、画面は作らない（GitHub の Secret にパスワードを入れてください）")
@@ -113,11 +186,12 @@ def main():
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
     from cryptography.hazmat.primitives import hashes
-    salt, iv = os.urandom(16), os.urandom(12)
+    salt = os.urandom(16)
     key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=200000).derive(pw.encode())
-    ct = AESGCM(key).encrypt(iv, data, None)
-    blob = {"s": base64.b64encode(salt).decode(), "i": base64.b64encode(iv).decode(), "c": base64.b64encode(ct).decode()}
-    open(os.path.join(OUT, "data.json"), "w").write(json.dumps(blob))
+    for name, raw in (("data.json", data), ("edit.json", edata)):
+        iv = os.urandom(12)
+        ct = AESGCM(key).encrypt(iv, raw, None)
+        open(os.path.join(OUT, name), "w").write(json.dumps({"s": base64.b64encode(salt).decode(), "i": base64.b64encode(iv).decode(), "c": base64.b64encode(ct).decode()}))
     open(os.path.join(OUT, "index.html"), "w", encoding="utf-8").write(tpl)
     print("画面を作った：品", data.count(b'"sku"'), "・大きさ", len(ct) // 1024, "KB")
     return 0

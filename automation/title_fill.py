@@ -11,7 +11,7 @@
 - 保存（PUT）のあと読み直して確かめ、台帳のタイトルも合わせる。結果は data/判定/タイトルを埋める_結果.json。"""
 import glob, json, os, re, sys, time, unicodedata, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger, save_ledger
+from common import only_skus, hand_fixed, ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger, save_ledger
 
 CL = {"Content-Language": "en-US"}
 P = os.path.join(ROOT, "data", "判定", "タイトルを埋める.json")
@@ -156,6 +156,11 @@ def main():
             if x.get("SKU") and x.get("仕入元の商品名"):
                 names[x["SKU"]] = x["仕入元の商品名"]
     rows = read_ledger()
+    _ONLY, _HAND = only_skus(), hand_fixed()
+    if _ONLY:
+        rows = [r for r in rows if r.get("SKU") in _ONLY]
+        live = True
+
     changed = False
     for r in rows:
         if time.time() > t_end:
@@ -166,7 +171,9 @@ def main():
         if r.get("状態") != "出品中" or not r.get("offerId") or r["SKU"].startswith("STK-"):
             continue
         sku = r["SKU"]
-        d0 = done.get(sku, {})
+        d0 = ({} if sku in _ONLY else done.get(sku, {}))
+        if sku in _HAND and not _ONLY:
+            continue
         redo = cfg.get("やり直す") and d0.get("変えない") != "GitHub の形のタイトルではない"
         if d0.get("失敗", 0) >= 2 or (not redo and (d0.get("直した日時") or d0.get("変えない"))):
             continue

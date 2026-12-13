@@ -562,3 +562,13 @@ def no_gas():
         return bool(load_json(os.path.join(ROOT, "時刻表.json"), {}).get("GASを使わない"))
     except Exception:
         return False
+
+
+def only_skus():
+    """12/13 16:20 オーナー「出品中の商品AI編集もいれて！」：環境の ONLY_SKUS（カンマ区切り）があれば、その品だけを今すぐやり直す（済みの印を無視・本番）。"""
+    return {x.strip() for x in os.environ.get("ONLY_SKUS", "").split(",") if x.strip()}
+
+
+def hand_fixed():
+    """管理画面の「📝 出品を編集」でオーナーが直した品（data/判定/手で直した.json）。自動の項目・タイトルの直しで上書きしない。"""
+    return set((load_json(os.path.join(ROOT, "data", "判定", "手で直した.json"), {}) or {}).keys())

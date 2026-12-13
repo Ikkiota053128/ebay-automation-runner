@@ -33,6 +33,16 @@ input[type=search]{flex:1;min-width:180px}
 .login{max-width:360px;margin:15vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
 .login input{width:100%;margin:10px 0}.btn{background:var(--or);color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}
 .muted{color:var(--sub);font-size:13px}.hide{display:none}
+.modal.hide{display:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;z-index:9;padding:16px}
+.mbox{background:var(--card);color:var(--ink);border-radius:14px;max-width:820px;width:100%;padding:16px;margin:auto 0}
+.mbox h3{margin:0 0 8px;font-size:16px}.row{display:flex;gap:6px;margin:4px 0;align-items:center}.row input{flex:1;min-width:0}
+.row .x{flex:none;border:0;background:var(--chip);color:var(--ink);border-radius:6px;padding:6px 9px;cursor:pointer}
+.req input:first-child{border-color:var(--bad)}.ph{display:flex;gap:6px;overflow-x:auto;padding:4px 0}.ph img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:3px solid transparent;cursor:pointer}
+.ph img.on{border-color:var(--or)}.btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.btn2{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:8px;padding:7px 10px;font:inherit;cursor:pointer;font-size:14px}
+textarea{width:100%;min-height:90px;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.note{background:var(--chip);border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}
+
 </style>
 </head>
 <body>
@@ -50,21 +60,23 @@ input[type=search]{flex:1;min-width:180px}
 <nav id="tabs"></nav>
 <main id="view"></main>
 </div>
+<div id="modal" class="modal hide"><div class="mbox" id="mbox"></div></div>
 <script>
 const $=s=>document.querySelector(s);let D=null;
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const yen=n=>n==null?"–":Math.round(n).toLocaleString()+"円";const usd=n=>n==null||n===""?"–":"$"+Number(n).toFixed(2);
 const ago=m=>m==null?"–":m<60?m+"分前":m<1440?Math.round(m/60)+"時間前":Math.round(m/1440)+"日前";
-async function open_(pw){
-  const r=await fetch("data.json?"+Date.now());const j=await r.json();
+async function open_(pw,file){
+  const r=await fetch((file||"data.json")+"?"+Date.now());const j=await r.json();
   const k0=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
   const k=await crypto.subtle.deriveKey({name:"PBKDF2",salt:b64(j.s),iterations:200000,hash:"SHA-256"},k0,{name:"AES-GCM",length:256},false,["decrypt"]);
   const p=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(j.i)},k,b64(j.c));
   return JSON.parse(new TextDecoder().decode(p));
 }
+let PW="";
 async function tryOpen(pw,keep){
-  try{D=await open_(pw)}catch(e){$("#err").textContent="開けませんでした（パスワードがちがうか、まだ画面が作られていません）";return}
+  try{D=await open_(pw);PW=pw}catch(e){$("#err").textContent="開けませんでした（パスワードがちがうか、まだ画面が作られていません）";return}
   try{keep?localStorage.setItem("dp",pw):sessionStorage.setItem("dp",pw)}catch(e){}
   $("#login").classList.add("hide");$("#app").classList.remove("hide");$("#at").textContent="更新 "+D["時刻"];show(cur);
 }
@@ -98,9 +110,78 @@ const V={
 function bindInv(){const draw=()=>{const q=$("#q").value.toLowerCase(),fs=$("#fs").value,fsrc=$("#fsrc").value,fo=$("#fo").value;
  let a=D["品"].filter(i=>(!fs||i.st===fs)&&(!fsrc||i.src===fsrc)&&(!q||(i.sku+" "+i.t).toLowerCase().includes(q)));
  a.sort(fo==="chk"?(x,y)=>(y.age??1e9)-(x.age??1e9):fo==="d"?(x,y)=>(y.d||"").localeCompare(x.d||""):fo==="w"?(x,y)=>y.w-x.w:(x,y)=>(x.py??1e9)-(y.py??1e9));
- $("#inv").innerHTML=`<p class="muted">${a.length}品${a.length>300?"（上から300品を表示）":""}</p>`+tbl([["SKU"],["品名"],["仕入れ先"],["見回り"],["売値","r"],["フロア","r"],["見込み利益","r"],["👀","r"],["閲覧","r"]],
- a.slice(0,300).map(i=>`<tr><td>${esc(i.sku)}<div class="muted">${esc(i.st)} ${esc(i.d)}</div></td><td>${i.lid?`<a href="https://www.ebay.com/itm/${i.lid}" target="_blank" rel="noopener">${esc(i.t)}</a>`:esc(i.t)}</td><td>${i.u?`<a href="${esc(i.u)}" target="_blank" rel="noopener">${esc(i.src)}</a>`:esc(i.src)}<div class="muted">${yen(i.c)}</div></td><td class="${ageCls(i.age)}">${ago(i.age)}</td><td class="r">${usd(i.p)}</td><td class="r">${usd(i.fp)}</td><td class="r">${yen(i.py)}</td><td class="r">${i.w}</td><td class="r">${i.v??"–"}</td></tr>`))};
+ $("#inv").innerHTML=`<p class="muted">${a.length}品${a.length>300?"（上から300品を表示）":""}</p>`+(fs==="出品中"?`<div class="btns"><button class="btn2" onclick="aiEdit(${JSON.stringify(a.slice(0,40).map(i=>i.sku)).replace(/"/g,"&quot;")})">✨ 表示中の上から40品を AI編集</button></div>`:"")+tbl([["SKU"],["品名"],["仕入れ先"],["見回り"],["売値","r"],["フロア","r"],["見込み利益","r"],["👀","r"],["閲覧","r"]],
+ a.slice(0,300).map(i=>`<tr><td>${esc(i.sku)}<div class="muted">${esc(i.st)} ${esc(i.d)}</div>${i.st==="出品中"?`<div class="btns"><button class="btn2" onclick="openEdit('${esc(i.sku)}')">📝 編集</button><button class="btn2" onclick="aiEdit(['${esc(i.sku)}'])">✨ AI</button></div>`:""}</td><td>${i.lid?`<a href="https://www.ebay.com/itm/${i.lid}" target="_blank" rel="noopener">${esc(i.t)}</a>`:esc(i.t)}</td><td>${i.u?`<a href="${esc(i.u)}" target="_blank" rel="noopener">${esc(i.src)}</a>`:esc(i.src)}<div class="muted">${yen(i.c)}</div></td><td class="${ageCls(i.age)}">${ago(i.age)}</td><td class="r">${usd(i.p)}</td><td class="r">${usd(i.fp)}</td><td class="r">${yen(i.py)}</td><td class="r">${i.w}</td><td class="r">${i.v??"–"}</td></tr>`))};
  ["#q","#fs","#fsrc","#fo"].forEach(s=>$(s).addEventListener("input",draw));draw()}
+
+// ===== 出品の編集（12/13 16:20 オーナー「この仕組みお金かけずにつくって！出品中の商品AI編集もいれて！」） =====
+const REPO="https://github.com/Ikkiota053128/ebay-automation/issues/new";
+const EXTRA=["Brand","Model","MPN","Type","Color","Material","Features","Series","Country of Origin","Original Box","Number of Items in Set","Item Diameter","Item Height","Item Length","Item Width","Item Weight","Lens Mount","Focal Length","Maximum Aperture","Megapixels","Optical Zoom","Screen Size","Connectivity","Battery Type","Movement","Display","Case Material","Case Size","Band Material","Water Resistance","Department","Style","Vintage","Handmade","Signed","Time Period Manufactured"];
+let E=null,ES=null,PEND=false,LAST="";
+async function loadEdit(){if(!E){try{E=await open_(PW,"edit.json")}catch(e){E={品:{},カテゴリ:{}}}}return E}
+function aiEdit(skus){if(!skus.length)return;if(!confirm(`${skus.length}品を AI編集します（タイトル・項目・説明をプログラムが作り直します）。GitHub の画面が開くので「Create」を押してください。よろしいですか？`))return;
+ window.open(REPO+"?title="+encodeURIComponent("AI編集 "+skus.join(" ")).slice(0,6000)+"&body="+encodeURIComponent("管理画面の ✨ AI編集\n"+skus.join("\n")),"_blank")}
+function rowHTML(n,v,req,cat){const lst=((cat||[]).find(x=>x.n===n)||{}).v||[];const id="dl"+Math.random().toString(36).slice(2);
+ return `<div class="row${req?" req":""}"><input class="an" value="${esc(n)}" list="dln" placeholder="項目名"><input class="av" value="${esc(v)}" list="${id}" placeholder="値（複数は | で区切る）"><datalist id="${id}">${lst.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><button class="x" onclick="this.parentNode.remove()">✕</button></div>`}
+async function openEdit(sku){await loadEdit();const m=E.品[sku];if(!m){alert("この品の材料がまだありません（最大3時間で作られます）");return}
+ ES={sku,m};const cat=E.カテゴリ[m.cat]||[];const it=D.品.find(i=>i.sku===sku)||{};
+ const have=Object.entries(m.asp||{}).map(([k,v])=>rowHTML(k,(v||[]).join(" | "),(cat.find(x=>x.n===k)||{}).req,cat));
+ const miss=cat.filter(x=>!(x.n in (m.asp||{}))).sort((a,b)=>b.req-a.req).slice(0,25).map(x=>rowHTML(x.n,"",x.req,cat));
+ $("#mbox").innerHTML=`<h3>📝 出品を編集　${esc(sku)}</h3><div class="muted">${esc(m.jp||"")}</div>
+ <label class="muted">タイトル（<span id="tc">${(m.title||"").length}</span>/80）</label><input id="et" maxlength="80" style="width:100%" value="${esc(m.title||"")}">
+ <h3 style="margin-top:12px">アイテム詳細（赤い枠は eBay が必ず要る項目）</h3><datalist id="dln">${[...new Set(cat.map(x=>x.n).concat(EXTRA))].map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
+ <div id="rows">${have.join("")+miss.join("")}</div><div class="btns"><button class="btn2" onclick="$('#rows').insertAdjacentHTML('beforeend',rowHTML('','',false,E.カテゴリ[ES.m.cat]))">＋ 項目を足す</button><button class="btn2" onclick="fillSrc()">🪄 仕入れ先の言葉から埋める</button></div>
+ <h3>🤖 ChatGPT で調べる</h3><div class="ph">${(m.img||[]).map((u,k)=>`<img src="${esc(u)}" data-u="${esc(u)}" class="${k?"":"on"}" onclick="document.querySelectorAll('.ph img').forEach(x=>x.classList.remove('on'));this.classList.add('on')">`).join("")}</div>
+ <div class="btns"><button class="btn2" onclick="gpt(true)">🤖 ChatGPT（名前＋写真）</button><button class="btn2" onclick="gpt(false)">🤖 ChatGPT（名前だけ）</button><button class="btn2" onclick="lens()">🔍 Google レンズ</button><button class="btn2" onclick="window.open('https://www.google.com/search?q='+encodeURIComponent(ES.m.jp||ES.m.title),'_blank')">🔎 Google</button></div>
+ <textarea id="ans" placeholder="ChatGPT の答え（項目名: 値 の行）をここに貼る"></textarea><div class="btns"><button class="btn2" onclick="putAns($('#ans').value)">項目に入れる</button></div>
+ <div class="note" id="enote">「eBay に反映」を押すと GitHub の画面が開きます。「Create」を押すと10分以内に eBay に反映され、結果が Discord に届きます。</div>
+ <div class="btns"><button class="btn" onclick="saveEdit()">eBay に反映</button><button class="btn2" onclick="aiEdit([ES.sku])">✨ AI編集</button><button class="btn2" onclick="closeEdit()">閉じる</button></div>`;
+ $("#et").oninput=()=>$("#tc").textContent=$("#et").value.length;
+ $("#ans").addEventListener("paste",()=>setTimeout(()=>auto($("#ans").value),50));
+ $("#modal").classList.remove("hide")}
+function closeEdit(){$("#modal").classList.add("hide");ES=null;PEND=false}
+function getRows(){const o={};document.querySelectorAll("#rows .row").forEach(r=>{const n=r.querySelector(".an").value.trim(),v=r.querySelector(".av").value.trim();if(n&&v)o[n]=v.split("|").map(x=>x.replace(/[\\¥\s]+$/,"").trim()).filter(Boolean)});return o}
+function setRow(n,v,onlyEmpty){const rs=[...document.querySelectorAll("#rows .row")];const r=rs.find(x=>x.querySelector(".an").value.trim().toLowerCase()===n.toLowerCase());
+ if(r){const cur=r.querySelector(".av").value.trim();if(onlyEmpty&&cur&&cur!=="Does not apply")return 0;r.querySelector(".av").value=v;return 1}
+ $("#rows").insertAdjacentHTML("beforeend",rowHTML(n,v,false,E.カテゴリ[ES.m.cat]));return 1}
+function fillSrc(){const t=(ES.m.jp||"")+" "+(ES.m.desc||"");let n=0;const S=(k,v)=>{n+=setRow(k,v,true)};
+ let m;if(m=t.match(/(\d+)\s*(客|個セット|点セット|枚セット)/))S("Number of Items in Set",m[1]);
+ if(m=t.match(/直径\s*約?\s*([\d.]+)\s*cm/))S("Item Diameter",m[1]+" cm");if(m=t.match(/高さ\s*約?\s*([\d.]+)\s*cm/))S("Item Height",m[1]+" cm");
+ if(/共箱|元箱|箱付|箱あり|外箱あり/.test(t)&&!/箱なし|箱無し|本体のみ/.test(t))S("Original Box","Yes");
+ if(/在銘|落款/.test(t))S("Signed","Yes");if(/手描き|手書き/.test(t))S("Hand Painted","Yes");
+ if(/日本製|Made in Japan/i.test(t))S("Country of Origin","Japan");else if(/中国製/.test(t))S("Country of Origin","China");
+ const C={ブラック:"Black",黒:"Black",シルバー:"Silver",ホワイト:"White",白:"White",レッド:"Red",赤:"Red",ブルー:"Blue",青:"Blue",ゴールド:"Gold",ピンク:"Pink",グリーン:"Green"};
+ for(const[k,v]of Object.entries(C)){if(new RegExp("(カラー|色)[:：]?\\s*"+k).test(t)){S("Color",v);break}}
+ if(/自動巻/.test(t))S("Movement","Automatic");else if(/ソーラー|電波ソーラー/.test(t))S("Features","Solar Powered");
+ $("#enote").textContent=n?`仕入れ先の言葉から ${n}項目を入れました（空欄と Does not apply の欄だけ）。`:"仕入れ先の言葉から、はっきり読める値はありませんでした。"}
+function prompt_(photo){const m=ES.m,cat=E.カテゴリ[m.cat]||[];const names=[...new Set(Object.keys(m.asp||{}).concat(cat.map(x=>x.n)).concat(EXTRA))].slice(0,60);
+ return `eBay(米国)に出品する日本の品です。次の情報${photo?"と、貼り付けた写真":""}から、eBay の Item specifics をできるだけ多く(15〜25行が目安)英語で書いてください。
+出品タイトル: ${m.title}
+仕入れ先(日本語)の商品名: ${m.jp||"(なし)"}
+仕入れ先(日本語)の説明: ${(m.desc||"").slice(0,700)}
+使う項目名(この中から合うものを使い、ほかにこの品に合う eBay の項目があれば足してよい): ${names.join(", ")}
+${photo?"写真ではっきり見えること(色・形・素材・銘や印・付属品など)も使ってください。\n":""}大きさ・数(例: 6客 → Number of Items in Set: 6)も読み取ってください。
+ルール: 1行に1つ「項目名: 値」の形だけで答える(説明や前置きは書かない)。情報や写真から分からない項目・推測になる項目は書かない(うその値を書かない)。値は英語。値がいくつもあるときは「 | 」で区切る。`}
+async function gpt(photo){const u=(document.querySelector(".ph img.on")||{}).dataset?.u;let note="";
+ if(photo&&u){try{const r=await fetch(u,{mode:"cors"});const b=await r.blob();const bm=await createImageBitmap(b);const sc=Math.min(1,1600/Math.max(bm.width,bm.height));
+  const c=document.createElement("canvas");c.width=bm.width*sc;c.height=bm.height*sc;c.getContext("2d").drawImage(bm,0,0,c.width,c.height);
+  const png=await new Promise(res=>c.toBlob(res,"image/png"));await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);note="写真をコピーしました。ChatGPT の入力欄で Ctrl+V（スマホは長押し→貼り付け）を押してください。"}
+  catch(e){window.open(u,"_blank");note="写真を自動でコピーできませんでした。開いた写真を右クリック（長押し）→コピーして、ChatGPT に貼ってください。"}}
+ PEND=true;window.open("https://chatgpt.com/?q="+encodeURIComponent(prompt_(photo)),"_blank");
+ $("#enote").textContent=(note?note+" ":"")+"答えをコピーしてこの画面に戻ると、自動で項目に入れて反映の画面を開きます。"}
+function lens(){const u=(document.querySelector(".ph img.on")||{}).dataset?.u;if(u)window.open("https://lens.google.com/uploadbyurl?url="+encodeURIComponent(u),"_blank")}
+function parse(txt){const out=[];for(let l of String(txt).split(/\r?\n/)){l=l.replace(/^\s*([-*・•]|\d+[.)])\s*/,"").replace(/\*\*/g,"").trim();
+ const m=l.match(/^([^:：]{2,65})[:：]\s*(.+)$/);if(!m)continue;const k=m[1].trim(),v=m[2].replace(/[\\¥\s]+$/,"").trim();
+ if(!v||/^(n\/a|unknown|不明|-)$/i.test(v)||/^(condition|item condition|状態)$/i.test(k))continue;out.push([k,v])}return out}
+function putAns(txt){const p=parse(txt);p.forEach(([k,v])=>setRow(k,v,false));$("#enote").textContent=p.length?`${p.length}項目を入れました。`:"「項目名: 値」の行が見つかりませんでした。";return p.length}
+function auto(txt){if(!ES||!txt||txt===LAST)return;const p=parse(txt);if(p.length<2)return;LAST=txt;PEND=false;putAns(txt);saveEdit(true)}
+async function onBack(){if(!PEND||!ES||document.visibilityState!=="visible")return;try{const t=await navigator.clipboard.readText();auto(t)}catch(e){$("#enote").textContent="クリップボードを読めませんでした。答えを下の欄に Ctrl+V で貼ってください。"}}
+window.addEventListener("focus",onBack);document.addEventListener("visibilitychange",onBack);
+function saveEdit(auto_){if(!ES)return;const body={SKU:ES.sku,タイトル:$("#et").value.trim().slice(0,80),項目:getRows()};const js=JSON.stringify(body);
+ const t=encodeURIComponent("項目の直し "+ES.sku);let url=REPO+"?title="+t+"&body="+encodeURIComponent(js);
+ if(url.length>7500){navigator.clipboard.writeText(js).catch(()=>{});url=REPO+"?title="+t;alert("内容が長いので、本文をコピーしました。開いた GitHub の画面の本文の欄に貼って（Ctrl+V）、Create を押してください。")}
+ window.open(url,"_blank");$("#enote").textContent=(auto_?"ChatGPT の答えを入れました。":"")+"開いた GitHub の画面で「Create」を押すと、10分以内に eBay に反映されます（結果は Discord）。"}
+
 try{const k=localStorage.getItem("dp")||sessionStorage.getItem("dp");if(k)tryOpen(k,!!localStorage.getItem("dp"))}catch(e){}
 </script>
 </body>
