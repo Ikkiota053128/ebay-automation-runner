@@ -26,12 +26,12 @@ SKIP = []
 NA = re.compile(r"(?i)^(does not apply|not applicable|n/?a|na|unknown|not specified|none|-|不明)$")
 
 
-def gemini(prompt, img, mime, models):
+def gemini(prompt, img, mime, models, parts=None):
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
         raise RuntimeError("鍵なし")
-    parts = [{"text": prompt}]
-    if img:
+    parts = parts or [{"text": prompt}]
+    if img and len(parts) == 1:
         parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(img).decode()}})
     body = json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.2}}).encode()
     last = ""
@@ -150,6 +150,9 @@ def main():
             if x.get("url") in urls and x.get("仕入元の商品名"):
                 jpname[urls.pop(x["url"])] = x["仕入元の商品名"]
     msgs, errs, n_done = [], 0, 0
+    # 12/13 18:43 オーナー「まとめて聞く」：1回の呼び出しで何品もまとめて聞く（無料の枠は呼び出しの回数で数えるため）。品ごとに「### SKU」で答えさせる
+    B = max(1, int(tt.get("まとめて聞く_品", 5)))
+    ctxs = []
     for r in rows:
         sku = r["SKU"]
         try:
@@ -162,81 +165,105 @@ def main():
                 cache["項目"][cid] = [{"n": x["localizedAspectName"], "sel": (x.get("aspectConstraint") or {}).get("aspectMode") == "SELECTION_ONLY",
                                       "v": [y.get("localizedValue") for y in (x.get("aspectValues") or [])]} for x in (a or {}).get("aspects") or []]
                 try:
-                    _, s = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_category_subtree?category_id=" + cid)
-                    cache["名前"][cid] = (((s or {}).get("categorySubtreeNode") or {}).get("category") or {}).get("categoryName", "")
+                    _, s2 = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_category_subtree?category_id=" + cid)
+                    cache["名前"][cid] = (((s2 or {}).get("categorySubtreeNode") or {}).get("category") or {}).get("categoryName", "")
                 except EbayError:
                     pass
             cat = {x["n"]: x for x in cache["項目"].get(cid, [])}
             asp = dict(p.get("aspects") or {})
             names = list(dict.fromkeys(list(asp) + list(cat) + EXTRA))[:70]
             photo = (p.get("imageUrls") or [None])[0]
-            prompt = ("eBay(米国)に出品する日本の品です。次の情報%sから、eBay の Item specifics をできるだけ多く(15〜25行が目安)英語で書いてください。\n"
-                      "出品タイトル: %s\n仕入れ先(日本語)の商品名: %s\n仕入れ先(日本語)の説明: %s\nカテゴリ: %s\n"
-                      "使う項目名(この中から合うものを使い、ほかにこの品に合う eBay の項目があれば足してよい): %s\n"
-                      "%s大きさ・数(例: 6客 → Number of Items in Set: 6、サイズ6.5cm → Item Diameter: 6.5 cm)、\n"
-                      "作り(例: 天目 → Glaze: Tenmoku、窯変 → Technique: Yohen / Kiln Transformation)も読み取ってください。\n"
-                      "ルール: 1行に1つ「項目名: 値」の形だけで答える(説明や前置きは書かない)。\n"
-                      "情報や写真から分からない項目・推測になる項目は書かない(うその値を書かない)。値は英語。\n"
-                      "値がいくつもあるときは「 | 」で区切る。") % (
-                "と、添付の写真" if photo else "", p.get("title", ""), jpname.get(sku, "(なし)"),
-                re.sub(r"\s+", " ", desc.get(sku, "") or "(なし)")[:700], cache["名前"].get(cid, cid or "(不明)"), ", ".join(names),
-                "写真ではっきり見えること(色・柄・形・釉薬・素材・銘や印・付属品など)も使ってください。\n" if photo else "")
             img, mime = None, "image/jpeg"
             if photo:
                 try:
                     with urllib.request.urlopen(urllib.request.Request(photo, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as resp:
                         img = resp.read()
                         mime = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0]
-                    if len(img) > 4_000_000 or not mime.startswith("image/"):
+                    if len(img) > 3_000_000 or not mime.startswith("image/"):
                         img = None
                 except Exception:
                     img = None
-            ans, model = gemini(prompt, img, mime, models)
-            add = {}
-            for k, vs in parse(ans):
-                # 名前のゆれをカテゴリの項目名に合わせる（大文字・小文字）
-                k2 = next((c for c in list(cat) + list(asp) if c.lower() == k.lower()), k)
-                if any(re.search(x, k2, re.I) for x in SKIP):
-                    continue   # 12/13 18:07：箱・保証書・説明書・機能・大きさは Gemini から入れない（仕入れ先の言葉からだけ）
-                cur = asp.get(k2) or []
-                if cur and not all(NA.match(str(x)) for x in cur):
-                    continue   # 本当の値が入っている欄は変えない
-                vs = [v for v in vs if "limited edition" not in v.lower()]
-                if k2 in cat and cat[k2]["sel"]:
-                    allowed = {str(a).lower(): a for a in cat[k2]["v"]}
-                    vs = [allowed[v.lower()] for v in vs if v.lower() in allowed]
-                if vs and k2 not in add:
-                    add[k2] = vs
-            add = dict(list(add.items())[:25])
-            if not cfg.get("本番"):
-                cfg["案"][sku] = {"時刻": jst(), "モデル": model, "足す": add}
-                msgs.append("案 %s：%d項目（%s）" % (sku, len(add), "・".join(list(add)[:8])))
-                n_done += 1
-                continue
-            if add:
-                new = dict(asp)
-                new.update(add)
-                chk, dropped = save_specs(eb, sku, "", new)
-                got = [k for k in add if (chk.get("aspects") or {}).get(k)]
-                cfg["済み"][sku] = {"時刻": jst(), "モデル": model, "足した": got, "受け取られなかった": dropped}
-                msgs.append("✓ %s：%d項目を足した%s" % (sku, len(got), ("（受け取られなかった：%s）" % "・".join(dropped)) if dropped else ""))
-            else:
-                cfg["済み"][sku] = {"時刻": jst(), "モデル": model, "足した": []}
-                msgs.append("・%s：足せる項目なし" % sku)
-            n_done += 1
+            info = ("出品タイトル: %s\n仕入れ先(日本語)の商品名: %s\n仕入れ先(日本語)の説明: %s\nカテゴリ: %s\n"
+                    "使う項目名(この中から合うものを使い、ほかにこの品に合う eBay の項目があれば足してよい): %s") % (
+                p.get("title", ""), jpname.get(sku, "(なし)"), re.sub(r"\s+", " ", desc.get(sku, "") or "(なし)")[:700],
+                cache["名前"].get(cid, cid or "(不明)"), ", ".join(names))
+            ctxs.append({"sku": sku, "asp": asp, "cat": cat, "img": img, "mime": mime, "info": info})
+        except EbayError as e:
+            errs += 1
+            msgs.append("✗ %s：%s" % (sku, err_text(e)[:200]))
+    head = ("eBay(米国)に出品する日本の品が %d 品あります。品ごとに、次の情報と添付の写真から、eBay の Item specifics をできるだけ多く(15〜25行が目安)英語で書いてください。\n"
+            "写真ではっきり見えること(色・柄・形・釉薬・素材・銘や印・付属品など)も使ってください。写真は品ごとに「品の写真: SKU」のすぐあとに付けてあります。ほかの品の写真と混ぜないでください。\n"
+            "大きさ・数(例: 6客 → Number of Items in Set: 6、サイズ6.5cm → Item Diameter: 6.5 cm)、\n"
+            "作り(例: 天目 → Glaze: Tenmoku、窯変 → Technique: Yohen / Kiln Transformation)も読み取ってください。\n"
+            "ルール: 品ごとに、まず「### SKU」の行を書き、その下に1行に1つ「項目名: 値」の形だけで答える(説明や前置きは書かない)。\n"
+            "情報や写真から分からない項目・推測になる項目は書かない(うその値を書かない)。値は英語。値がいくつもあるときは「 | 」で区切る。\n")
+    stop = False
+    for i in range(0, len(ctxs), B):
+        grp = ctxs[i:i + B]
+        parts = [{"text": head % len(grp)}]
+        for c in grp:
+            parts.append({"text": "\n### %s\n%s\n" % (c["sku"], c["info"])})
+            if c["img"]:
+                parts.append({"text": "品の写真: %s" % c["sku"]})
+                parts.append({"inline_data": {"mime_type": c["mime"], "data": base64.b64encode(c["img"]).decode()}})
+        try:
+            ans, model = gemini("", None, "", models, parts=parts)
         except RuntimeError as e:
             msgs.append("止めた：%s" % e)
             print("Gemini：", e)
             break
-        except EbayError as e:
-            errs += 1
-            msgs.append("✗ %s：%s" % (sku, err_text(e)[:200]))
-            # 10章4：同じ品が2回続けて失敗したら、くり返さずに知らせる
-            f = cfg.setdefault("失敗", {})
-            f[sku] = f.get(sku, 0) + 1
-            if f[sku] >= 2:
-                cfg["済み"][sku] = {"時刻": jst(), "失敗": err_text(e)[:300]}
-                msgs.append("⚠ %s：2回続けて失敗したので止めた（eBay の必ず要る欄が空いている品など・管理画面の 📝 編集で直せます）" % sku)
+        secs, cur_s = {}, None
+        for line in ans.splitlines():
+            m = re.match(r"^\s*(?:#+\s*)?(?:\*\*)?\s*(?:SKU[:：]?\s*)?([A-Z]{2,4}-\d{4,7})\s*(?:\*\*)?\s*:?\s*$", line)
+            if m:
+                cur_s = m.group(1); secs[cur_s] = []
+            elif cur_s:
+                secs[cur_s].append(line)
+        for c in grp:
+            sku, cat, asp = c["sku"], c["cat"], c["asp"]
+            if sku not in secs:
+                msgs.append("・%s：答えに無かった（次の回にもう一度）" % sku)
+                continue
+            try:
+                add = {}
+                for k, vs in parse("\n".join(secs[sku])):
+                    k2 = next((x for x in list(cat) + list(asp) if x.lower() == k.lower()), k)
+                    if any(re.search(x, k2, re.I) for x in SKIP):
+                        continue   # 12/13 18:07：箱・保証書・説明書・機能・大きさは Gemini から入れない
+                    cur = asp.get(k2) or []
+                    if cur and not all(NA.match(str(x)) for x in cur):
+                        continue   # 本当の値が入っている欄は変えない
+                    vs = [v for v in vs if "limited edition" not in v.lower()]
+                    if k2 in cat and cat[k2]["sel"]:
+                        allowed = {str(a).lower(): a for a in cat[k2]["v"]}
+                        vs = [allowed[v.lower()] for v in vs if v.lower() in allowed]
+                    if vs and k2 not in add:
+                        add[k2] = vs
+                add = dict(list(add.items())[:25])
+                if not cfg.get("本番"):
+                    cfg["案"][sku] = {"時刻": jst(), "モデル": model, "足す": add}
+                    msgs.append("案 %s：%d項目（%s）" % (sku, len(add), "・".join(list(add)[:8])))
+                    n_done += 1
+                    continue
+                if add:
+                    new = dict(asp)
+                    new.update(add)
+                    chk, dropped = save_specs(eb, sku, "", new)
+                    got = [k for k in add if (chk.get("aspects") or {}).get(k)]
+                    cfg["済み"][sku] = {"時刻": jst(), "モデル": model, "まとめて": len(grp), "足した": got, "受け取られなかった": dropped}
+                    msgs.append("✓ %s：%d項目を足した%s" % (sku, len(got), ("（受け取られなかった：%s）" % "・".join(dropped)) if dropped else ""))
+                else:
+                    cfg["済み"][sku] = {"時刻": jst(), "モデル": model, "足した": []}
+                    msgs.append("・%s：足せる項目なし" % sku)
+                n_done += 1
+            except EbayError as e:
+                errs += 1
+                msgs.append("✗ %s：%s" % (sku, err_text(e)[:200]))
+                f = cfg.setdefault("失敗", {})
+                f[sku] = f.get(sku, 0) + 1
+                if f[sku] >= 2:   # 10章4
+                    cfg["済み"][sku] = {"時刻": jst(), "失敗": err_text(e)[:300]}
+                    msgs.append("⚠ %s：2回続けて失敗したので止めた（eBay の必ず要る欄が空いている品など・管理画面の 📝 編集で直せます）" % sku)
         time.sleep(float(tt.get("間_秒", 5)))
     save_json(CACHE, cache)
     save_json(CFG_P, cfg)

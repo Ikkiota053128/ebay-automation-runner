@@ -40,6 +40,9 @@ def main():
     models = tt.get("モデル") or ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
     eb = Ebay()
     msgs, n = [], 0
+    # 12/13 18:43 オーナー「まとめて聞く」：1回の呼び出しで何品もまとめて聞く（時刻表 タイトルの改善案 → まとめて聞く_品）
+    B = max(1, int(tt.get("まとめて聞く_品", 20)))
+    items = []
     for r in live:
         sku = r["SKU"]
         try:
@@ -49,53 +52,70 @@ def main():
             continue
         cur = p.get("title") or ""
         asp = {k: v for k, v in (p.get("aspects") or {}).items() if v and not re.fullmatch(r"(?i)does not apply|n/?a", str(v[0]))}
-        prompt = ("eBay(米国)の検索で見つけてもらいやすく、買い手が知りたいことが分かる出品タイトルを1つ作ってください。\n"
-                  "今のタイトル: %s\n品の項目(Item specifics): %s\n"
+        items.append((sku, cur, asp))
+    for i in range(0, len(items), B):
+        grp = items[i:i + B]
+        prompt = ("eBay(米国)の検索で見つけてもらいやすく、買い手が知りたいことが分かる出品タイトルを、次の %d 品それぞれに1つずつ作ってください。\n"
                   "決まり: 形は「ブランド名 型番 シリーズ名 商品の種類 特徴 状態 付属品 From Japan」。75〜80文字(80文字を超えない)。\n"
-                  "使ってよい言葉は、今のタイトルと品の項目の名前・値にある言葉だけ。ほかの言葉・盛った言葉(Rare・Limited など)は使わない。\n"
-                  "型番は今のタイトルのとおりに書く。%s最後は From Japan。答えはタイトル1行だけ。") % (
-            cur, json.dumps(asp, ensure_ascii=False)[:1500], "今のタイトルに Tested Working があれば、状態の前に必ず残す。" if "tested working" in cur.lower() else "")
+                  "使ってよい言葉は、その品の今のタイトルと品の項目の名前・値にある言葉だけ。ほかの言葉・盛った言葉(Rare・Limited など)・同じ言葉のくり返しは使わない。\n"
+                  "型番は今のタイトルのとおりに書く。今のタイトルに Tested Working があれば、状態の前に必ず残す。最後は From Japan。\n"
+                  "答え方: 品ごとに「### SKU」の行と、その次の行にタイトル1行だけ。ほかのことは書かない。\n") % len(grp)
+        for sku, cur, asp in grp:
+            prompt += "\n### %s\n今のタイトル: %s\n品の項目(Item specifics): %s\n" % (sku, cur, json.dumps(asp, ensure_ascii=False)[:1200])
         try:
             ans, model = gemini(prompt, None, "", models)
         except RuntimeError as e:
             msgs.append("止めた：%s" % e)
             break
-        new = re.sub(r"\s+", " ", (ans.strip().splitlines() or [""])[0]).strip().strip('"').strip()
-        src = set(words(cur)) | OK_WORDS
-        for k, v in asp.items():
-            src |= set(words(k)) | {w for x in v for w in words(str(x))}
-        bad = [w for w in words(new) if w not in src and w.strip("()") not in src]
-        why = []
-        if len(new) > 80:
-            why.append("80文字を超える")
-        if bad:
-            why.append("根拠の無い言葉：" + " ".join(bad[:6]))
-        if BAN.search(new):
-            why.append("盛った言葉")
-        if "tested working" in cur.lower() and "tested working" not in new.lower():
-            why.append("Tested Working が消えた")
-        if not new.lower().endswith("from japan"):
-            why.append("From Japan で終わらない")
-        mdl = [w for w in words(cur)[1:3] if re.search(r"\d", w)]
-        if mdl and mdl[0] not in words(new):
-            why.append("型番が変わった")
-        cw = words(cur)
-        dup = [w for w in set(words(new)) if words(new).count(w) > max(1, cw.count(w)) and not re.fullmatch(r"[-/&]|w/", w)]
-        if dup:
-            why.append("同じ言葉のくり返し：" + " ".join(dup[:4]))
-        if re.search(r"(?i)\b1 unit\b|\bunit quantity\b", new):
-            why.append("意味の無い言葉（1 Unit）")
-        if len(new) <= len(cur):
-            why.append("今より短い")
-        rec = {"時刻": jst(), "今": cur, "今の文字数": len(cur), "案": new, "案の文字数": len(new)}
-        if why:
-            rec["理由"] = why
-            out["使えなかった"][sku] = rec
-        else:
-            out["案"][sku] = rec
-            msgs.append("%s（%d→%d文字）\n 今：%s\n 案：%s" % (sku, len(cur), len(new), cur, new))
-        n += 1
+        got, cur_s = {}, None
+        for line in ans.splitlines():
+            m = re.match(r"^\s*(?:#+\s*)?(?:\*\*)?\s*(?:SKU[:：]?\s*)?([A-Z]{2,4}-\d{4,7})\s*(?:\*\*)?\s*:?\s*$", line)
+            if m:
+                cur_s = m.group(1)
+            elif cur_s and line.strip() and cur_s not in got:
+                got[cur_s] = line
+        for sku, cur, asp in grp:
+            if sku not in got:
+                continue
+            new = re.sub(r"\s+", " ", got[sku]).strip().strip('"').strip("*").strip()
+            new = re.sub(r"^(?:タイトル|Title)[:：]\s*", "", new)
+            why = []
+            src = set(words(cur)) | OK_WORDS
+            for k, v in asp.items():
+                src |= set(words(k)) | {w for x in v for w in words(str(x))}
+            bad = [w for w in words(new) if w not in src and w.strip("()") not in src]
+            why = []
+            if len(new) > 80:
+                why.append("80文字を超える")
+            if bad:
+                why.append("根拠の無い言葉：" + " ".join(bad[:6]))
+            if BAN.search(new):
+                why.append("盛った言葉")
+            if "tested working" in cur.lower() and "tested working" not in new.lower():
+                why.append("Tested Working が消えた")
+            if not new.lower().endswith("from japan"):
+                why.append("From Japan で終わらない")
+            mdl = [w for w in words(cur)[1:3] if re.search(r"\d", w)]
+            if mdl and mdl[0] not in words(new):
+                why.append("型番が変わった")
+            cw = words(cur)
+            dup = [w for w in set(words(new)) if words(new).count(w) > max(1, cw.count(w)) and not re.fullmatch(r"[-/&]|w/", w)]
+            if dup:
+                why.append("同じ言葉のくり返し：" + " ".join(dup[:4]))
+            if re.search(r"(?i)\b1 unit\b|\bunit quantity\b", new):
+                why.append("意味の無い言葉（1 Unit）")
+            if len(new) <= len(cur):
+                why.append("今より短い")
+            rec = {"時刻": jst(), "今": cur, "今の文字数": len(cur), "案": new, "案の文字数": len(new)}
+            if why:
+                rec["理由"] = why
+                out["使えなかった"][sku] = rec
+            else:
+                out["案"][sku] = rec
+                msgs.append("%s（%d→%d文字）\n 今：%s\n 案：%s" % (sku, len(cur), len(new), cur, new))
+            n += 1
         time.sleep(float(tt.get("間_秒", 5)))
+
     save_json(OUT, out)
     print("\n".join(msgs))
     notify("【タイトルの改善案】%s　使える案 %d／%d（eBay はまだ変えていない）\n%s" % (jst(), sum(1 for m in msgs if "→" in m), n, "\n".join(msgs[:15])[:1800]))
