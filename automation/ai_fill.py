@@ -36,19 +36,23 @@ def gemini(prompt, img, mime, models):
     body = json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.2}}).encode()
     last = ""
     for m in models:
-        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % m, data=body,
-                                     headers={"Content-Type": "application/json", "x-goog-api-key": key})
-        try:
-            with urllib.request.urlopen(req, timeout=90) as r:
-                d = json.loads(r.read().decode())
-            return "".join(p.get("text", "") for p in ((d.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])), m
-        except urllib.error.HTTPError as e:
-            last = "%s %s" % (e.code, e.read().decode("utf-8", "ignore")[:200])
-            if e.code == 429:
-                raise RuntimeError("無料の枠の上限（429）")
-            if e.code in (404, 400) and "model" in last.lower():
-                continue   # そのモデルが無い → 次のモデル
-            raise RuntimeError(last)
+      for tries in range(3):   # 503・500（Gemini が混んでいる）は少し待って3回まで
+          req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % m, data=body,
+                                       headers={"Content-Type": "application/json", "x-goog-api-key": key})
+          try:
+              with urllib.request.urlopen(req, timeout=90) as r:
+                  d = json.loads(r.read().decode())
+              return "".join(p.get("text", "") for p in ((d.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])), m
+          except urllib.error.HTTPError as e:
+              last = "%s %s" % (e.code, e.read().decode("utf-8", "ignore")[:200])
+              if e.code == 429:
+                  raise RuntimeError("無料の枠の上限（429）")
+              if e.code in (500, 502, 503, 504):
+                  time.sleep(10 * (tries + 1))
+                  continue
+              if e.code in (404, 400) and "model" in last.lower():
+                  break   # そのモデルが無い → 次のモデル
+              raise RuntimeError(last)
     raise RuntimeError("使えるモデルが無い：" + last)
 
 

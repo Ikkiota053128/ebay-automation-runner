@@ -79,6 +79,12 @@ def main():
         mdl = [w for w in words(cur)[1:3] if re.search(r"\d", w)]
         if mdl and mdl[0] not in words(new):
             why.append("型番が変わった")
+        cw = words(cur)
+        dup = [w for w in set(words(new)) if words(new).count(w) > max(1, cw.count(w)) and not re.fullmatch(r"[-/&]|w/", w)]
+        if dup:
+            why.append("同じ言葉のくり返し：" + " ".join(dup[:4]))
+        if re.search(r"(?i)\b1 unit\b|\bunit quantity\b", new):
+            why.append("意味の無い言葉（1 Unit）")
         if len(new) <= len(cur):
             why.append("今より短い")
         rec = {"時刻": jst(), "今": cur, "今の文字数": len(cur), "案": new, "案の文字数": len(new)}
