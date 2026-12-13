@@ -142,7 +142,7 @@ if os.environ.get("AF_NEW"):
     _days = {str(_d0), str(_d0 - _dt.timedelta(days=1))}
     rows = [r for r in rows if (r.get("出品日") or "")[:10] in _days]
     live = True
-    cfg = dict(cfg, 本番=True, 空欄をNAで埋める=True)
+    cfg = dict(cfg, 本番=True, 空欄をNAで埋める=False, NAを外す=None)   # 12/13 09:46 オーナー「出品中のNAやめて、正確に情報いれて！」：新しい品にも NA は入れない
     t_end = time.time() + 60 * float(os.environ.get("AF_MIN", 6))
     n_max = 100
 for r in rows:
@@ -156,7 +156,11 @@ for r in rows:
         continue
     d0 = done.get(sku, {})
     NA = bool(cfg.get("空欄をNAで埋める"))
-    if NA:
+    RM = cfg.get("NAを外す")   # 12/13 09:46 オーナー「出品中のNAやめて、正確に情報いれて！」：NA の欄を外し、本当の値が分かる欄だけ入れる（版ごとに1回）
+    if RM:
+        if d0.get("NAを外した版") == RM or d0.get("外す失敗", 0) >= 2:
+            continue
+    elif NA:
         if (d0.get("NA_日時") and d0.get("NA_版", 1) >= int(cfg.get("NA_版", 1))) or d0.get("NA_失敗", 0) >= 2:
             continue
     elif d0.get("直した日時") or d0.get("失敗", 0) >= 2 or (d0.get("足すものなし") and live):
@@ -194,11 +198,24 @@ for r in rows:
         na_add = {}
         # 12/05 08:43 オーナー「Brand・Modelここも確認して！」：MPN が空か NA で、Model に本当の値があれば、MPN は Model と同じ型番（本当の値）
         _mdl = [v for v in (asp.get("Model") or []) if v and v.lower() not in ("does not apply", "na", "n/a")]
-        if NA and "MPN" in meta and _mdl and "MPN" not in add and \
+        if (NA or RM) and "MPN" in meta and _mdl and "MPN" not in add and \
                 not [v for v in (asp.get("MPN") or []) if v and v.lower() not in ("does not apply", "na", "n/a")]:
             add["MPN"] = _mdl[:1]
+        NAW = ("does not apply", "not applicable", "n/a", "na")
+        rm = []
+        if RM:
+            for name in list(asp):
+                v = [x for x in (asp.get(name) or []) if x]
+                if not v or not all(x.strip().lower() in NAW for x in v) or name in add:
+                    continue
+                if ((meta.get(name) or {}).get("aspectConstraint") or {}).get("aspectRequired"):
+                    continue   # eBay が必ず要る欄は外せない（本当の値が分からなければ NA のまま・一覧に残す）
+                rm.append(name)
+            for k in rm:
+                asp.pop(k, None)
+            if rm:
+                add["_外した"] = list(add.get("_外した", [])) + rm
         if NA:
-            NAW = ("does not apply", "not applicable", "n/a", "na")
             for name, m in meta.items():
                 if name in add:
                     continue
@@ -235,10 +252,14 @@ for r in rows:
         if _bad0 and not add:
             add["_外した"] = _bad0
         if not add:
+            if RM and live:
+                done[sku] = dict(d0, NAを外した版=RM, 見た日時=jst())
+                continue
             done[sku] = dict(d0, 足すものなし=True, 見た日時=jst(), **({"NA_日時": jst(), "NA_版": int(cfg.get("NA_版", 1))} if NA and live else {}))
             continue
         if not live:
-            out["予定"].append({"SKU": sku, "カテゴリ": cat, "タイトル": title, "足す": {k: v for k, v in add.items() if k not in na_add},
+            out["予定"].append({"SKU": sku, "カテゴリ": cat, "タイトル": title, "足す": {k: v for k, v in add.items() if k not in na_add and not k.startswith("_")},
+                              "NAを外す": rm, "残るNA（必ず要る欄）": sorted(k for k, v in asp.items() if v and all(str(x).strip().lower() in NAW for x in v)),
                               "NAで埋める": sorted(na_add),
                               "今の項目の数": len([1 for v in asp.values() if v and v != ["Does not apply"]])})
             continue
@@ -264,9 +285,13 @@ for r in rows:
         chk = (eb.inventory_item(sku).get("product") or {}).get("aspects") or {}
         if not all(chk.get(k) for k in add if not k.startswith("_")) or any(chk.get(k) for k in add.get("_外した", [])):
             raise EbayError(0, {"raw": "読み直したら項目が入っていない"})
+        if RM:
+            d0 = dict(d0, NAを外した版=RM, NAを外した=rm)
         done[sku] = dict(d0, 直した日時=d0.get("直した日時") or jst(), 足した=add, **({"NA_日時": jst(), "NA_版": int(cfg.get("NA_版", 1))} if NA else {}))
         out["直した"].append({"SKU": sku, "足した": add})
     except EbayError as e:
+        if RM:
+            d0 = dict(d0, 外す失敗=d0.get("外す失敗", 0) + 1)
         done[sku] = dict(d0, 失敗=d0.get("失敗", 0) + 1, **({"NA_失敗": d0.get("NA_失敗", 0) + 1} if cfg.get("空欄をNAで埋める") else {}))
         out["失敗"].append({"SKU": sku, "エラー": err_text(e)[:300]})
 if live:
