@@ -44,9 +44,30 @@ def gemini(prompt, img, mime, models):
                   d = json.loads(r.read().decode())
               return "".join(p.get("text", "") for p in ((d.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])), m
           except urllib.error.HTTPError as e:
-              last = "%s %s" % (e.code, e.read().decode("utf-8", "ignore")[:200])
+              raw = e.read().decode("utf-8", "ignore")
+              last = "%s %s" % (e.code, raw[:200])
               if e.code == 429:
-                  raise RuntimeError("無料の枠の上限（429）")
+                  # 12/13 18:34 オーナー「確認して」：1分の上限か1日の上限かを、Gemini の返事（quotaId・retryDelay）で見分けて残す
+                  qid, delay = "", 0
+                  try:
+                      for dd in (json.loads(raw).get("error") or {}).get("details") or []:
+                          for v in dd.get("violations") or []:
+                              qid = qid or v.get("quotaId", "")
+                          if dd.get("retryDelay"):
+                              delay = float(str(dd["retryDelay"]).rstrip("s") or 0)
+                  except Exception:
+                      pass
+                  rec = load_json(os.path.join(ROOT, "data", "停止", "gemini.json"), {"記録": []})
+                  rec["記録"] = (rec.get("記録", []) + [{"時刻": jst(), "モデル": m, "quotaId": qid, "待つ_秒": delay}])[-50:]
+                  rec["最後"] = rec["記録"][-1]
+                  save_json(os.path.join(ROOT, "data", "停止", "gemini.json"), rec)
+                  print("Gemini 429：", qid, delay)
+                  if "PerDay" not in qid and delay and delay <= 70 and tries < 2:
+                      time.sleep(delay + 2)   # 1分の上限なら待ってからもう一度
+                      continue
+                  if "PerDay" in qid:
+                      break   # このモデルの1日の上限 → 次のモデルを試す
+                  raise RuntimeError("無料の枠の上限（429・%s）" % (qid or "種類が分からない"))
               if e.code in (500, 502, 503, 504):
                   time.sleep(10 * (tries + 1))
                   continue
