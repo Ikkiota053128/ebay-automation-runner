@@ -56,7 +56,7 @@ textarea{width:100%;min-height:90px;font:inherit;padding:8px;border:1px solid va
 </div>
 <div id="app" class="hide">
 <header><div><b>ihdj_81 管理画面</b> <small id="at"></small></div>
-<div><a style="color:inherit" href="https://github.com/Ikkiota053128/ebay-automation/issues/new?title=%E5%87%BA%E5%93%81" target="_blank" rel="noopener">＋ 出品を送る</a> · <a style="color:inherit" href="#" id="out">閉じる</a></div></header>
+<div><a style="color:inherit" href="https://github.com/Ikkiota053128/ebay-automation/issues/new?title=%E5%87%BA%E5%93%81" target="_blank" rel="noopener">＋ 出品を送る</a> · <a style="color:inherit" href="#" id="ghk">🔑 自動で反映</a> · <a style="color:inherit" href="#" id="out">閉じる</a></div></header>
 <nav id="tabs"></nav>
 <main id="view"></main>
 </div>
@@ -119,7 +119,17 @@ const REPO="https://github.com/Ikkiota053128/ebay-automation/issues/new";
 const EXTRA=["Brand","Model","MPN","Type","Color","Material","Features","Series","Country of Origin","Original Box","Number of Items in Set","Item Diameter","Item Height","Item Length","Item Width","Item Weight","Lens Mount","Focal Length","Maximum Aperture","Megapixels","Optical Zoom","Screen Size","Connectivity","Battery Type","Movement","Display","Case Material","Case Size","Band Material","Water Resistance","Department","Style","Vintage","Handmade","Signed","Time Period Manufactured"];
 let E=null,ES=null,PEND=false,LAST="";
 async function loadEdit(){if(!E){try{E=await open_(PW,"edit.json")}catch(e){E={品:{},カテゴリ:{}}}}return E}
-function aiEdit(skus){if(!skus.length)return;if(!confirm(`${skus.length}品を AI編集します（タイトル・項目・説明をプログラムが作り直します）。GitHub の画面が開くので「Create」を押してください。よろしいですか？`))return;
+// 12/13 16:30 オーナー「自動で張り付けたあと、あなたが自動で反映させて」：GitHub の鍵（この端末だけに保存）があれば Create を押さずに送る
+function ghKey(){try{return localStorage.getItem("ghk")||""}catch(e){return ""}}
+$("#ghk").onclick=e=>{e.preventDefault();const cur=ghKey();
+ const k=prompt(cur?"GitHub の鍵は入っています。消すときは空のまま OK を押してください。":"GitHub の鍵（ebay-automation だけ・Issues の書き込みだけの鍵）を貼ってください。この端末のこのブラウザだけに保存します。",cur?"":"");
+ if(k===null)return;try{k.trim()?localStorage.setItem("ghk",k.trim()):localStorage.removeItem("ghk")}catch(x){}alert(k.trim()?"入れました。これから反映は自動で送ります。":"鍵を消しました。")};
+async function ghPost(title,body){const k=ghKey();if(!k)return 0;
+ const r=await fetch("https://api.github.com/repos/Ikkiota053128/ebay-automation/issues",{method:"POST",headers:{"Authorization":"Bearer "+k,"Accept":"application/vnd.github+json","Content-Type":"application/json"},body:JSON.stringify({title,body})});
+ if(!r.ok)throw new Error("GitHub "+r.status);return (await r.json()).number}
+async function aiEdit(skus){if(!skus.length)return;if(!confirm(`${skus.length}品を AI編集します（タイトル・項目・説明をプログラムが作り直します）。よろしいですか？`))return;
+ const tt="AI編集 "+skus.join(" "),bb="管理画面の ✨ AI編集\n"+skus.join("\n");
+ try{const n=await ghPost(tt.slice(0,250),bb);if(n){alert(`送りました（#${n}）。10分ほどで eBay に反映します（結果は Discord）。`);return}}catch(e){alert("自動で送れませんでした（"+e.message+"）。GitHub の画面で Create を押してください。")}
  window.open(REPO+"?title="+encodeURIComponent("AI編集 "+skus.join(" ")).slice(0,6000)+"&body="+encodeURIComponent("管理画面の ✨ AI編集\n"+skus.join("\n")),"_blank")}
 function rowHTML(n,v,req,cat){const lst=((cat||[]).find(x=>x.n===n)||{}).v||[];const id="dl"+Math.random().toString(36).slice(2);
  return `<div class="row${req?" req":""}"><input class="an" value="${esc(n)}" list="dln" placeholder="項目名"><input class="av" value="${esc(v)}" list="${id}" placeholder="値（複数は | で区切る）"><datalist id="${id}">${lst.map(x=>`<option value="${esc(x)}">`).join("")}</datalist><button class="x" onclick="this.parentNode.remove()">✕</button></div>`}
@@ -177,10 +187,12 @@ function putAns(txt){const p=parse(txt);p.forEach(([k,v])=>setRow(k,v,false));$(
 function auto(txt){if(!ES||!txt||txt===LAST)return;const p=parse(txt);if(p.length<2)return;LAST=txt;PEND=false;putAns(txt);saveEdit(true)}
 async function onBack(){if(!PEND||!ES||document.visibilityState!=="visible")return;try{const t=await navigator.clipboard.readText();auto(t)}catch(e){$("#enote").textContent="クリップボードを読めませんでした。答えを下の欄に Ctrl+V で貼ってください。"}}
 window.addEventListener("focus",onBack);document.addEventListener("visibilitychange",onBack);
-function saveEdit(auto_){if(!ES)return;const body={SKU:ES.sku,タイトル:$("#et").value.trim().slice(0,80),項目:getRows()};const js=JSON.stringify(body);
+async function saveEdit(auto_){if(!ES)return;const body={SKU:ES.sku,タイトル:$("#et").value.trim().slice(0,80),項目:getRows()};const js=JSON.stringify(body);
+ try{const n=await ghPost("項目の直し "+ES.sku,js);if(n){$("#enote").textContent=(auto_?"ChatGPT の答えを入れて、":"")+`eBay への反映を送りました（#${n}）。10分ほどで入ります（結果は Discord）。`;return}}
+ catch(e){$("#enote").textContent="自動で送れませんでした（"+e.message+"・鍵を確かめてください）。GitHub の画面で Create を押してください。"}
  const t=encodeURIComponent("項目の直し "+ES.sku);let url=REPO+"?title="+t+"&body="+encodeURIComponent(js);
  if(url.length>7500){navigator.clipboard.writeText(js).catch(()=>{});url=REPO+"?title="+t;alert("内容が長いので、本文をコピーしました。開いた GitHub の画面の本文の欄に貼って（Ctrl+V）、Create を押してください。")}
- window.open(url,"_blank");$("#enote").textContent=(auto_?"ChatGPT の答えを入れました。":"")+"開いた GitHub の画面で「Create」を押すと、10分以内に eBay に反映されます（結果は Discord）。"}
+ window.open(url,"_blank");$("#enote").textContent=(auto_?"ChatGPT の答えを入れました。":"")+(ghKey()?"":"（右上の「🔑 自動で反映」に鍵を入れると、Create を押さずに送れます）")+"開いた GitHub の画面で「Create」を押すと、10分以内に eBay に反映されます（結果は Discord）。"}
 
 try{const k=localStorage.getItem("dp")||sessionStorage.getItem("dp");if(k)tryOpen(k,!!localStorage.getItem("dp"))}catch(e){}
 </script>
