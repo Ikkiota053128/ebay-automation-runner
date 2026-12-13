@@ -37,9 +37,12 @@ for i in range(0, len(skus), 25):
         n_na = sum(1 for v in a.values() if v == ["Does not apply"])
         nas.append(n_na)
         out["NAが0の品"] += (n_na == 0)
+        for k, v in a.items():   # 12/13：残っている NA の欄（eBay が必ず要る欄で、本当の値が分からないもの）
+            if v and all(str(y).strip().lower() in ("does not apply", "n/a", "na", "not applicable") for y in v):
+                out.setdefault("残るNA", []).append({"SKU": s, "欄": k, "タイトル": (it.get("product") or {}).get("title", "")[:60]})
 nums.sort(); nas.sort()
 if nums:
     out["項目の数_真ん中"] = nums[len(nums) // 2]
     out["NAの数_真ん中"] = nas[len(nas) // 2]
 save_json(os.path.join(ROOT, "data", "判定", "項目の点検.json"), out)
-print(json.dumps({k: out[k] for k in ("出品中", "読めた", "欄", "項目の数_真ん中", "NAの数_真ん中", "NAが0の品")}, ensure_ascii=False))
+print(json.dumps({k: out[k] for k in ("出品中", "読めた", "欄", "項目の数_真ん中", "NAの数_真ん中", "NAが0の品") if k in out}, ensure_ascii=False))
