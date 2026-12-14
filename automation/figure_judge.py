@@ -1,0 +1,176 @@
+"""フィギュアの判定（12/14 18:22 オーナー「はい」）。figure_sweep が集めた候補（data/フィギュア/候補.json）を判定する。
+1. 無料の Gemini（ai_fill.gemini・1回に まとめて聞く_品 ずつ）で、日本語の商品名を英語の検索の言葉にする：
+   メーカー・シリーズ（Ichiban Kuji・Nendoroid・figma・S.H.Figuarts・POP UP PARADE など）・作品・キャラクター・賞（A賞）・番号、
+   公式の品か・成人向けか・まとめ売りか。
+2. eBay で検索し、シリーズ・キャラクター・賞・番号が全部タイトルに入っている競合だけを「同じ品」にする（2品未満なら出さない）。
+3. 値段は今の決まりと同じ（judge.quote：最安−$1、届かなければ2番目の＋10%以内で利益の下限の値段・利益5%・1,500円）。
+今はドライラン（data/フィギュア/判定.json の 本番 false）：出品せず、判定の一覧を data/判定/フィギュアの判定.json に書いて Discord に知らせる。"""
+import collections, json, os, re, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger
+import judge
+from price_adjust import JUNK
+from ai_fill import gemini
+
+D = os.path.join(ROOT, "data", "フィギュア")
+tt = timetable("フィギュアの判定") or {}
+cfg = load_json(os.path.join(D, "判定.json"), {"本番": False})
+OUTP = os.path.join(ROOT, "data", "判定", "フィギュアの判定.json")
+MODELS = tt.get("モデル") or ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+BATCH = int(tt.get("まとめて聞く_品", 20))
+N = int(tt.get("1回の件数", 40))
+BAD_EN = re.compile(r"custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|gk\b|garage kit|resin kit|lot\b|lot of|set of|bundle|"
+                    r"box only|empty box|stand only|base only|no figure|parts only|broken|damaged|junk|for parts|keychain|acrylic|plush|"
+                    r"poster|card\b|sticker|badge|t-?shirt|book\b|manga\b|dvd|blu-?ray|nsfw|adult|18\+|r18|cast ?off", re.I)
+
+PROMPT = """You convert Japanese flea-market titles of anime FIGURES into eBay US search keys.
+For each item (### <id>), answer ONE line of JSON only, in the same order, like:
+### <id>
+{"official": true, "adult": false, "bundle": false, "maker": "Bandai Spirits", "line": "Ichiban Kuji", "series": "One Piece", "character": "Monkey D. Luffy", "key_character": "Luffy", "prize": "A", "number": "", "query": "Ichiban Kuji One Piece Luffy A Prize figure", "name_en": "Ichiban Kuji One Piece Monkey D. Luffy A Prize Figure"}
+Rules:
+- "line": the product line as sold on eBay (Ichiban Kuji, Nendoroid, figma, S.H.Figuarts, Figuarts ZERO, POP UP PARADE, Portrait.Of.Pirates, MASTERLISE, Grandista, DXF, Q posket, G.E.M., Look Up, Banpresto prize figure, scale figure, ...). "" if unknown.
+- "key_character": the single most distinctive English word of the character name as eBay sellers write it (e.g. Luffy, Gojo, Rengoku, Miku). "" if unknown.
+- "prize": the Ichiban Kuji prize letter only (A, B, Last One = "Last One"), else "". "number": Nendoroid/figma number digits only, else "".
+- "official": false if the title suggests unofficial / bootleg / doujin / handmade / overseas copy. "adult": true for adult/R18/cast-off/ero items. "bundle": true for sets/lots/multiple figures.
+- Use only what the title says; do not guess numbers or prizes.
+Items:
+"""
+
+
+def ask(batch):
+    parts = PROMPT + "\n".join("### %s\n%s" % (c["id"], c["title"][:160]) for c in batch)
+    txt, model = gemini(parts, None, None, MODELS)
+    out, cur = {}, None
+    for line in (txt or "").splitlines():
+        m = re.match(r"^\s*#+\s*(\S+)\s*$", line)
+        if m:
+            cur = m.group(1); continue
+        if cur and line.strip().startswith("{"):
+            try:
+                out[cur] = json.loads(line.strip())
+            except Exception:
+                pass
+            cur = None
+    return out, model
+
+
+def must_ok(t, g):
+    t = t.lower()
+    if g.get("line") and not re.search(re.escape(g["line"].lower()).replace(r"\ ", r"[\s.\-]*"), t):
+        return False
+    if g.get("key_character") and g["key_character"].lower() not in t:
+        return False
+    if g.get("prize"):
+        p = re.escape(g["prize"].lower())
+        if not re.search(r"(prize\s*%s\b|\b%s\s*prize|\b%s賞)" % (p, p, p), t):
+            return False
+    if g.get("number") and not re.search(r"(#|no\.?\s*|\b)%s\b" % re.escape(g["number"]), t):
+        return False
+    return bool(g.get("line") or g.get("number")) and bool(g.get("key_character"))
+
+
+def size_of(c, g):
+    t = (c["title"] or "") + " " + (g.get("line") or "")
+    if re.search(r"1/[4-8]|スケール|scale", t, re.I):
+        return 1800, "45x32x30"
+    if re.search(r"ねんどろいど|nendoroid|figma|q ?posket|ちびきゅん|ワーコレ|wcf", t, re.I):
+        return 500, "22x16x12"
+    return 900, "32x22x18"
+
+
+def main():
+    s = settings()
+    qs = {"floorYen": 1500, "floorRate": 0.05, "tol": 0.30, "high": 100, "overMax": 1.4}
+    qs.update(s.get("判定", {}).get("値付け", {}))
+    me = s.get("店", {}).get("セラー名", "").lower()
+    my_ids = {r.get("eBayの出品ID") for r in read_ledger()}
+    st_tbl = load_json(os.path.join(ROOT, "data", "判定", "送料表.json"), {}).get("FedEx") or {}
+    done = load_json(os.path.join(D, "判定済み.json"), {})
+    cands = [c for c in load_json(os.path.join(D, "候補.json"), []) if c["id"] not in done][:N]
+    if not cands:
+        print("候補なし"); return 0
+    eb = Ebay()
+    res, model = [], ""
+    for i in range(0, len(cands), BATCH):
+        grp = cands[i:i + BATCH]
+        try:
+            ans, model = ask(grp)
+        except Exception as e:
+            print("Gemini に聞けなかった：", str(e)[:200]); break
+        for c in grp:
+            g = ans.get(c["id"])
+            r = {"id": c["id"], "url": c["url"], "仕入値": c["price"], "商品名": c["title"][:80], "英語": g or {}}
+            if not g:
+                r.update(結論="あとで", 理由="Gemini の答えに無かった"); res.append(r); continue
+            if g.get("official") is False or g.get("adult") or g.get("bundle"):
+                r.update(結論="見送り", 理由="非公式・成人向け・まとめ売りの疑い（Gemini）")
+            elif not (g.get("query") and g.get("key_character") and (g.get("line") or g.get("number"))):
+                r.update(結論="見送り", 理由="シリーズかキャラクターが読めない（同じ品と比べられない）")
+            else:
+                cond = judge.cond_of(c["title"]) or 3000
+                filt = "buyingOptions:{FIXED_PRICE},conditionIds:{%s}" % ("1000|1500" if cond < 3000 else "3000|4000|5000|6000")
+                try:
+                    items = eb.browse(g["query"], filt)
+                except EbayError as e:
+                    r.update(結論="エラー", 理由=err_text(e)[:200]); res.append(r)
+                    if e.status == 429:
+                        break
+                    continue
+                comps, cats = [], []
+                for it in items:
+                    t = it.get("title", "")
+                    if (it.get("seller") or {}).get("username", "").lower() == me or str(it.get("legacyItemId", "")) in my_ids:
+                        continue
+                    if BAD_EN.search(t) or JUNK.search(t) or not must_ok(t, g):
+                        continue
+                    p = float((it.get("price") or {}).get("value") or 0)
+                    so = it.get("shippingOptions") or []
+                    sh = float(so[0]["shippingCost"].get("value") or 0) if so and so[0].get("shippingCost") else 0.0
+                    if p:
+                        comps.append((round(p + sh, 2), t[:70]))
+                        cats.append(str((it.get("leafCategoryIds") or [""])[0]))
+                comps.sort()
+                w, box = size_of(c, g)
+                ship = judge.ship_fedex(w, box, st_tbl)
+                d = {"cost": c["price"], "dom": c.get("dom", 0), "ship": ship or 0, "fee": 0.1742, "duty": 0.15, "fixed": 0, "fx": cur_fx()}
+                r.update(状態="新品" if cond < 3000 else "中古", 競合の数=len(comps), 競合=comps[:5],
+                         カテゴリ=collections.Counter(cats).most_common(1)[0][0] if cats else "", 送料=ship)
+                if len(comps) < int(tt.get("同じ品の競合の最低件数", 2)):
+                    r.update(結論="見送り", 理由="同じ品の競合が%d品（%d品未満は相場が分からない）" % (len(comps), int(tt.get("同じ品の競合の最低件数", 2))))
+                elif not ship:
+                    r.update(結論="見送り", 理由="送料が出せない大きさ")
+                else:
+                    price, how, fp = judge.quote([x[0] for x in comps], d, qs)
+                    r.update(値段=price, 値段の決め方=how, フロア=fp)
+                    if price is None:
+                        r.update(結論="見送り", 理由=how)
+                    else:
+                        py, pr = judge.profit(price, d)
+                        r.update(利益=py, 利益率=round(pr, 4))
+                        if c["price"] > float(qs.get("相場の中央値に対する仕入値の上限", 0.6)) * comps[len(comps) // 2][0] * d["fx"]:
+                            r.update(結論="見送り", 理由="仕入値が相場の中央値の6割を超える（教科書 第21章）")
+                        elif py < qs["floorYen"] or pr < qs["floorRate"] - 1e-9:
+                            r.update(結論="見送り", 理由="利益の条件を満たさない")
+                        else:
+                            r.update(結論="GO")
+            res.append(r)
+            if r["結論"] in ("見送り",):
+                done[c["id"]] = {"t": time.time(), "結論": r["結論"]}
+        time.sleep(1)
+    old = load_json(OUTP, {}).get("結果", [])
+    keep = {x["id"]: x for x in old}
+    keep.update({x["id"]: dict(x, 時刻=jst()) for x in res})
+    save_json(OUTP, {"時刻": jst(), "本番": bool(cfg.get("本番")), "モデル": model, "結果": list(keep.values())[-500:]})
+    save_json(os.path.join(D, "判定済み.json"), {k: v for k, v in done.items() if time.time() - v["t"] < 14 * 86400})
+    cnt = collections.Counter(x["結論"] for x in res)
+    gos = [x for x in res if x["結論"] == "GO"]
+    msg = "【フィギュアの判定・ドライラン】%s 判定 %d品：%s" % (jst(), len(res), "・".join("%s %d" % kv for kv in cnt.most_common()))
+    for x in gos[:10]:
+        msg += "\n✓ %s｜仕入 %d円 → $%.2f（利益 %d円・競合 %d品）%s" % ((x["英語"].get("name_en") or x["商品名"])[:60], x["仕入値"], x["値段"], x["利益"], x["競合の数"], x["url"])
+    notify(msg)
+    print(msg)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

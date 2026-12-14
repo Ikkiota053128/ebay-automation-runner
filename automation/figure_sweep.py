@@ -1,0 +1,131 @@
+"""フィギュアの地引網（メルカリ・GitHub の中のブラウザ）。12/14 18:22 オーナー「はい」（18:10「アニメ系も入れる」→ 種類はフィギュア・上限なし）。
+- 検索語は data/フィギュア/検索語.json（オーナーが足せる）。1回 時刻表 フィギュアの地引網 → 1回の検索語_件 ずつ順に、販売中だけを検索。
+- 一覧の品から、3,000円以上・決まりに当たらない品（非公式・海賊版・コピー・同人・手作り・成人向け・ジャンク・破損・まとめ売り）を選び、
+  商品ページを開いて写真（この品の写真だけ・3枚以上）・販売中・円の値段・説明を確かめて data/フィギュア/候補.json に入れる。
+- 判定（英語の名前・同じ品の競合・値段）は figure_judge.py。ページの間の待ち時間・ロボットの確認でやめるのはメルカリの地引網と同じ。"""
+import os, random, re, sys, time, urllib.parse
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from page_desc import item_desc
+from common import ROOT, jst, load_json, save_json, timetable, notify, settings
+
+FX = float((settings().get("値付けの式_第5章") or {}).get("為替_円per米ドル") or 150)
+tt = timetable("フィギュアの地引網") or {}
+if tt.get("実行") is False:
+    print("止めている"); sys.exit(0)
+D = os.path.join(ROOT, "data", "フィギュア")
+SP, QP = os.path.join(D, "状態.json"), os.path.join(D, "候補.json")
+WORDS = load_json(os.path.join(D, "検索語.json"), [])
+# 出さない品（eBay の決まり：偽物・非公式品は出品禁止、成人向けは制限。返品の元になるジャンク・破損・まとめ売り）
+NG = re.compile(r"非公式|互換|海外版|海外製|中国製|ノーブランド|模造|コピー|レプリカ|リペイント|改造|カスタム|ガレージキット|ガレキ|同人|手作り|ハンドメイド|"
+                r"自作|R-?18|18禁|成人向|アダルト|キャストオフ|エロ|ジャンク|破損|欠品|欠損|折れ|難あり|訳あり|まとめ売り|まとめ|セット売り|詰め合わせ|"
+                r"\d+体セット|\d+点セット|大量|空箱|箱のみ|台座のみ|パーツのみ|部品", re.I)
+st = load_json(SP, {"i": 0, "見た": {}})
+n = int(tt.get("1回の検索語_件", 8))
+gap = tt.get("品の間_秒", [10, 16])
+pick_max = int(tt.get("1回に選ぶ上限_件", 20))
+low = int(tt.get("仕入れの下限_円", 3000))
+T_END = time.time() + 60 * float(tt.get("時間の上限_分", 22))
+i0 = int(st.get("i", 0)) % max(1, len(WORDS))
+todo = (WORDS[i0:] + WORDS[:i0])[:n]
+st["i"] = (i0 + n) % max(1, len(WORDS))
+q = {c["id"]: c for c in load_json(QP, []) if time.time() - c.get("t", 0) < 3 * 86400}
+out = {"時刻": jst(), "検索": 0, "一覧の品": 0, "選んだ": [], "止めた": "", "外した": {}}
+
+from playwright.sync_api import sync_playwright
+
+
+def wait():
+    time.sleep(random.uniform(float(gap[0]), float(gap[1])))
+
+
+def blocked(txt):
+    return bool(re.search(r"ロボットではありません|captcha|アクセスが集中|アクセスを制限|しばらくしてから", txt, re.I))
+
+
+picked = []
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    pg = b.new_page(locale="ja-JP", user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+    for k, kw in enumerate(todo):
+        if time.time() > T_END or len(picked) >= pick_max:
+            break
+        if k:
+            wait()
+        try:
+            pg.goto("https://jp.mercari.com/search?keyword=%s&status=on_sale" % urllib.parse.quote(kw), wait_until="domcontentloaded", timeout=45000)
+            pg.wait_for_timeout(8000)
+            if blocked(pg.inner_text("body")[:5000]):
+                out["止めた"] = "ロボットの確認・アクセス制限（検索）"; break
+            cards = pg.eval_on_selector_all('a[href*="/item/m"]', """els => els.map(e => {
+                const n = e.querySelector('[data-testid="thumbnail-item-name"]');
+                const p = e.querySelector('[data-testid="item-tile-price"]');
+                const img = e.querySelector('img');
+                return {href: e.href, name: (n && n.innerText) || (img && img.alt) || '', price: (p && p.innerText) || '', all: e.innerText || ''};
+            })""")
+        except Exception:
+            continue
+        out["検索"] += 1
+        for c in cards:
+            href = re.sub(r"^(https://jp\.mercari\.com/item/m\d+).*$", r"\1", c["href"].split("?")[0])
+            if href in st["見た"] or any(href == x["url"] for x, _ in picked) or re.search(r"SOLD|売り切れ", c.get("all") or ""):
+                continue
+            pt = (c.get("price") or "").replace("\n", " ")
+            yen = re.search(r"[¥￥]\s?([\d,]+)", pt); usd = re.search(r"US\$\s?([\d,.]+)", pt)
+            v = int(yen.group(1).replace(",", "")) if yen else (int(float(usd.group(1).replace(",", "")) * FX) if usd else 0)
+            title = re.sub(r"のサムネイル$", "", (c.get("name") or "").strip()).replace("\n", " ")
+            if not v or not title:
+                continue
+            out["一覧の品"] += 1
+            if v < low:
+                continue
+            m = NG.search(title)
+            if m:
+                out["外した"][m.group(0)] = out["外した"].get(m.group(0), 0) + 1
+                continue
+            picked.append(({"title": title[:200], "price": v, "url": href}, kw))
+            if len(picked) >= pick_max:
+                break
+    for it, kw in picked:
+        if out["止めた"] or time.time() > T_END + 240:
+            break
+        wait()
+        try:
+            pg.goto(it["url"], wait_until="domcontentloaded", timeout=45000)
+            pg.wait_for_timeout(5000)
+            t = pg.inner_text("body")[:40000]; html = pg.content()
+        except Exception:
+            continue
+        if blocked(t[:5000]):
+            out["止めた"] = "ロボットの確認・アクセス制限（商品ページ）"; break
+        st["見た"][it["url"]] = jst()
+        if re.search(r"売り切れました|SOLD ?OUT|削除されています", t[:6000]) or "購入手続きへ" not in t:
+            continue
+        mid = re.search(r"/item/(m\d+)", it["url"])
+        jp = re.search(r'product:price:amount"\s+content="(\d+)"', html) or re.search(r'content="(\d+)"\s+name="product:price:amount"', html)
+        if not mid or not jp:
+            continue
+        it["price"] = int(jp.group(1))
+        desc = item_desc(pg, t, html)
+        name = re.sub(r"\s*(by メルカリ|- メルカリ).*$", "", pg.title() or "").strip() or it["title"]
+        if it["price"] < low or NG.search(name) or NG.search(desc or ""):
+            continue
+        photos = []
+        for u in re.findall(r"https://static\.mercdn\.net/item/detail/orig/photos/%s_\d+\.jpg" % mid.group(1), html):
+            if u not in photos:
+                photos.append(u)
+        if len(photos) < 3:
+            continue
+        cid = "fg:" + mid.group(1)
+        q[cid] = {"id": cid, "title": name, "price": it["price"], "url": "https://jp.mercari.com/item/" + mid.group(1), "photos": photos[:24],
+                  "dom": 0 if re.search(r"送料込み|送料無料", t) else int(tt.get("送料別の国内送料_円", 1000)), "説明": desc,
+                  "src": "メルカリ", "検索語": kw, "t": time.time()}
+        out["選んだ"].append({"商品名": name[:60], "値段": it["price"], "URL": q[cid]["url"]})
+    b.close()
+st["見た"] = dict(list(st["見た"].items())[-8000:])
+save_json(SP, st)
+save_json(QP, sorted(q.values(), key=lambda c: -c["t"])[: int(tt.get("候補の上限_件", 1000))])
+save_json(os.path.join(D, "最後.json"), out)
+msg = "【フィギュアの地引網】%s 検索 %d回・一覧 %d品・候補に %d品（候補の合計 %d）" % (jst(), out["検索"], out["一覧の品"], len(out["選んだ"]), len(q))
+if out["止めた"]:
+    msg += "\n⛔ 止めた：" + out["止めた"]; notify(msg)
+print(msg)
