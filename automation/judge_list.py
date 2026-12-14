@@ -683,7 +683,10 @@ def main():
         elif c.get("src") in ("楽天", "Yahoo!") or re.search(r"rakuten\.co\.jp|shopping\.yahoo", u):
             sc += 6
         return sc
-    todo = sorted(best.values(), key=lambda c: (not c.get("_approved"), jp_score(c)))[: int(tt.get("1回に判定する上限_件", 40))]
+    # 12/14 19:40 オーナー「今時計、エフェクター、カメラ、他の機械系の自動リサーチ止めて！」→「集めた候補も出さない」：
+    # 時刻表 判定と出品 → 機械系の自動出品を止める が true の間は、手動で送った品だけ判定する（集めてある候補は残しておく）
+    _pool = [c for c in best.values() if c.get("手動")] if tt.get("機械系の自動出品を止める") else list(best.values())
+    todo = sorted(_pool, key=lambda c: (not c.get("_approved"), jp_score(c)))[: int(tt.get("1回に判定する上限_件", 40))]
     n_list = int(tt.get("1回の出品の上限_件", 20))
     if live and not tt.get("カナリア済み"):
         n_list = min(n_list, int(tt.get("カナリアの件数", 5)))
