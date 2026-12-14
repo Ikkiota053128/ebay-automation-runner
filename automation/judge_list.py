@@ -653,7 +653,13 @@ def main():
     from sold_first import sold_keys as _sk
     SOLD_MODELS = {mkey(x) for x in _sk()}
 
-    def jp_score(c):
+    # 12/15 08:34 オーナー「カメラ、時計すべて出品停止して」・08:42「はい」：手動で送った品も、カメラ・レンズ・時計は出さない
+CAM_WATCH = re.compile(r"カメラ|デジカメ|一眼|ミラーレス|レンズ|ビデオカメラ|ハンディカム|camcorder|handycam|camera|lens\b|"
+                       r"cyber-?shot|coolpix|lumix|powershot|ixy|finepix|exilim|腕時計|時計|ウォッチ|watch|g-?shock|baby-?g|"
+                       r"セイコー|seiko|シチズン|citizen|カシオ.*(時計|ウォッチ)|オリエント|orient", re.I)
+
+
+def jp_score(c):
         t = c.get("title") or ""
         sc = 0
         if JP_ONLY.search(t) or JP_MODEL.search(c.get("型番") or ""):
@@ -700,6 +706,8 @@ def main():
             r.update(結論="見送り", 理由="同じ型番がもう出品中（%s）" % dup)
         elif bad_shop(c["url"]):
             r.update(結論="見送り", 理由="店の規約で使わない店（転売の購入を断る・転載の禁止）")
+        elif tt.get("カメラと時計を出さない") and CAM_WATCH.search(c.get("title") or ""):
+            r.update(結論="見送り", 理由="カメラ・時計（12/15 08:42 オーナー「はい」：手動でもカメラ・時計は出さない）")
         elif judge.RULE_OUT.search(judge.plain(c["title"])) or judge.RULE_OUT.search(c["型番"]):
             r.update(結論="見送り", 理由="キャラクター・ゲーム・限定品（決めごとA）")
         elif BIKE.search(c["title"] or "") or (re.search(r"シマノ|shimano", c["title"] or "", re.I) and BIKE_MODEL.match(c["型番"] or "")):
