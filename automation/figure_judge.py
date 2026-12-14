@@ -251,7 +251,7 @@ def main():
                             r.update(結論="見送り", 理由="仕入値が相場の中央値の6割を超える（教科書 第21章）")
                         elif py < qs["floorYen"] or pr < qs["floorRate"] - 1e-9:
                             r.update(結論="見送り", 理由="利益の条件を満たさない")
-                        elif 1 + sum(1 for x in comps if x[0] < price) > int(tt.get("出す順位の上限", 2)):
+                        elif int(tt.get("出す順位の上限", 0) or 0) and 1 + sum(1 for x in comps if x[0] < price) > int(tt.get("出す順位の上限", 0)):
                             # 12/14 19:19 オーナー「最安値から2番目まで出品して！」：同じ品の競合（外れ値も入れた全部）の中で3番目以下になる品は出さない
                             r.update(結論="見送り", 理由="%d番目の値段になる（最安か2番目だけ出す）" % (1 + sum(1 for x in comps if x[0] < price)))
                         else:
