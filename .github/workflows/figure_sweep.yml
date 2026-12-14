@@ -5,7 +5,7 @@ name: フィギュアの地引網
 on:
   workflow_dispatch:
   schedule:
-    - cron: "22,52 * * * *"   # 30分おき（12/14 18:22 オーナー「はい」フィギュア。メルカリの地引網と同じ順番待ち）
+    - cron: "7,22,37,52 * * * *"   # 15分おき（12/14 19:44 オーナー「自動リサーチ進めて」→「フィギュアをもっと進める」）
 permissions:
   contents: read
 concurrency:

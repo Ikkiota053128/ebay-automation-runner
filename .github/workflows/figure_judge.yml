@@ -4,7 +4,7 @@
 name: フィギュアの判定
 on:
   schedule:
-    - cron: "33 */3 * * *"   # 3時間おき（Gemini の無料の枠を項目の埋めと分け合う）
+    - cron: "3,33 * * * *"   # 30分おき（12/14 19:44 オーナー「フィギュアをもっと進める」）
   workflow_dispatch:
 permissions:
   contents: read
