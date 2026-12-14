@@ -56,6 +56,12 @@ def ask(batch):
 
 def must_ok(t, g):
     t = t.lower()
+    ln = (g.get("line") or "").lower()
+    # 番号のあるシリーズ（ねんどろいど・figma）は番号、一番くじは賞が無いと同じ品と決められない（別の番号・別の賞と比べてしまう）
+    if re.search(r"nendoroid|figma", ln) and not g.get("number"):
+        return False
+    if "ichiban kuji" in ln and not g.get("prize"):
+        return False
     if g.get("line") and not re.search(re.escape(g["line"].lower()).replace(r"\ ", r"[\s.\-]*"), t):
         return False
     if g.get("key_character") and g["key_character"].lower() not in t:
