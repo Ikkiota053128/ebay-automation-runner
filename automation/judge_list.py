@@ -168,6 +168,12 @@ def same_seller(ph, html, c):
 # 日本らしい品の目印（11/28 オーナー）：国内向けの品・日本製・国内モデルの型番（セイコー SB…/SA…、カシオ・シチズンの …J/…JF/…JR など）
 # 11/28 10:44 オーナー「デカ重そうな商品出品やめて」：カーオーディオ・アンプ・スピーカー・据え置きの CD/レコード/デッキ・コンポ・大きい鍵盤
 # 自転車の部品（シマノはリールのメーカーとして型番リストにあるので、型番の形と言葉で外す。11/29 18:05 オーナー「なぜ出品した？」）
+# 12/15 08:34 オーナー「カメラ、時計すべて出品停止して」・08:42「はい」：手動で送った品も、カメラ・レンズ・時計は出さない
+CAM_WATCH = re.compile(r"カメラ|デジカメ|一眼|ミラーレス|レンズ|ビデオカメラ|ハンディカム|camcorder|handycam|camera|lens\b|"
+                       r"cyber-?shot|coolpix|lumix|powershot|ixy|finepix|exilim|腕時計|時計|(?<!妖怪)ウォッチ|(?<!yo-kai )watch|g-?shock|baby-?g|"
+                       r"セイコー|seiko|シチズン|citizen|カシオ.*(時計|ウォッチ)|オリエント|orient", re.I)
+
+
 BIKE = re.compile(r"自転車|ロードバイク|クロスバイク|MTB|マウンテンバイク|カセットスプロケット|スプロケット|ディレイラー|ディレーラー|クランク|チェーンリング|ブレーキ|シフター|STIレバー|ハブ|ホイール|ボトムブラケット|ペダル|デュラエース|DURA-?ACE|アルテグラ|ULTEGRA|ティアグラ|TIAGRA|クラリス|CLARIS|DEORE|デオーレ", re.I)
 BIKE_MODEL = re.compile(r"(BR|RD|FD|ST|FC|CS|WH|SL|PD|BL|SM|HB|FH|CN|BB|SG|MT)-?[A-Z]{0,2}\d", re.I)
 HEAVY = re.compile(r"カーオーディオ|カーナビ|カーステ|カーアンプ|パワーアンプ|プリメイン|アンプ|スピーカー|サブウーファー|ウーファー|ウーハー|レコードプレーヤー|ターンテーブル|"
@@ -653,13 +659,7 @@ def main():
     from sold_first import sold_keys as _sk
     SOLD_MODELS = {mkey(x) for x in _sk()}
 
-    # 12/15 08:34 オーナー「カメラ、時計すべて出品停止して」・08:42「はい」：手動で送った品も、カメラ・レンズ・時計は出さない
-CAM_WATCH = re.compile(r"カメラ|デジカメ|一眼|ミラーレス|レンズ|ビデオカメラ|ハンディカム|camcorder|handycam|camera|lens\b|"
-                       r"cyber-?shot|coolpix|lumix|powershot|ixy|finepix|exilim|腕時計|時計|ウォッチ|watch|g-?shock|baby-?g|"
-                       r"セイコー|seiko|シチズン|citizen|カシオ.*(時計|ウォッチ)|オリエント|orient", re.I)
-
-
-def jp_score(c):
+    def jp_score(c):
         t = c.get("title") or ""
         sc = 0
         if JP_ONLY.search(t) or JP_MODEL.search(c.get("型番") or ""):
