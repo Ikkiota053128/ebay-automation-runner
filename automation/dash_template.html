@@ -56,7 +56,7 @@ textarea{width:100%;min-height:90px;font:inherit;padding:8px;border:1px solid va
 </div>
 <div id="app" class="hide">
 <header><div><b>ihdj_81 管理画面</b> <small id="at"></small></div>
-<div><a style="color:inherit" href="https://github.com/Ikkiota053128/ebay-automation/issues/new?title=%E5%87%BA%E5%93%81" target="_blank" rel="noopener">＋ 出品を送る</a> · <a style="color:inherit" href="#" id="ghk">🔑 自動で反映</a> · <a style="color:inherit" href="#" id="out">閉じる</a></div></header>
+<div><a style="color:inherit" href="#" id="bulk">＋ まとめて出品</a> · <a style="color:inherit" href="#" id="ghk">🔑 自動で反映</a> · <a style="color:inherit" href="#" id="out">閉じる</a></div></header>
 <nav id="tabs"></nav>
 <main id="view"></main>
 </div>
@@ -132,6 +132,24 @@ function askKey(){let k=ghKey();if(k)return k;
 async function ghPost(title,body){const k=askKey();if(!k)return 0;
  const r=await fetch("https://api.github.com/repos/Ikkiota053128/ebay-automation/issues",{method:"POST",headers:{"Authorization":"Bearer "+k,"Accept":"application/vnd.github+json","Content-Type":"application/json"},body:JSON.stringify({title,body})});
  if(!r.ok)throw new Error("GitHub "+r.status);return (await r.json()).number}
+
+// 12/15 08:32 オーナー「まとめて送るで出品ボタン作って」：仕入れ先の URL を何行も貼って、管理画面から直接送る（GitHub の画面は開かない）
+$("#bulk").onclick=e=>{e.preventDefault();
+ $("#mbox").innerHTML=`<h3 style="margin:0 0 6px">まとめて出品</h3><p style="margin:0 0 8px;font-size:14px">仕入れ先の商品ページの URL を、1行に1つずつ貼ってください（メルカリ・ラクマ・Yahoo!フリマ・ヤフオク・楽天・Yahoo!ショッピングなど）。</p>
+ <textarea id="bulkt" style="width:100%;height:220px;box-sizing:border-box;font-size:14px" placeholder="https://jp.mercari.com/item/m…&#10;https://paypayfleamarket.yahoo.co.jp/item/…"></textarea>
+ <div id="bulkn" style="margin:6px 0;font-size:14px">0品</div>
+ <div style="display:flex;gap:8px;justify-content:flex-end"><button id="bulkc">やめる</button><button id="bulks" style="background:#ef7a2a;color:#fff;border:0;padding:8px 16px;border-radius:8px;font-weight:700">出品する</button></div>`;
+ $("#modal").classList.remove("hide");
+ const urls=()=>[...new Set(($("#bulkt").value.match(/https?:\/\/[^\s"'<>]+/g)||[]))];
+ $("#bulkt").oninput=()=>{$("#bulkn").textContent=urls().length+"品"};
+ $("#bulkc").onclick=()=>$("#modal").classList.add("hide");
+ $("#bulks").onclick=async()=>{const u=urls();if(!u.length){alert("URL がありません。");return}
+  $("#bulks").disabled=true;$("#bulks").textContent="送っています…";
+  try{let n=0;for(let i=0;i<u.length;i+=50){const part=u.slice(i,i+50);const k=await ghPost("出品 "+part.length+"品（管理画面）",part.join("\n"));if(!k)break;n+=part.length}
+   if(n){$("#modal").classList.add("hide");alert(n+"品を送りました。10分ほどで商品ページを読んで判定し、利益が出る品は出品します（結果は Discord）。")}
+   else alert("まだ送っていません。鍵を作ったら、もう一度押してください。")}
+  catch(e){if(/40[134]/.test(e.message)){try{localStorage.removeItem("ghk")}catch(x){}}alert("送れませんでした（"+e.message+"）。鍵を確かめて、もう一度押してください。")}
+  finally{const b=$("#bulks");if(b){b.disabled=false;b.textContent="出品する"}}}};
 async function aiEdit(skus){if(!skus.length)return;if(!confirm(`${skus.length}品をプログラムで直します（タイトル・項目・説明）。よろしいですか？`))return;
  try{const n=await ghPost(("AI編集 "+skus.join(" ")).slice(0,250),"管理画面の 🔁 自動の直し\n"+skus.join("\n"));
   alert(n?`送りました（#${n}）。10分ほどで eBay に反映します（結果は Discord）。`:"まだ送っていません。鍵を作ったら、もう一度押してください。")}
