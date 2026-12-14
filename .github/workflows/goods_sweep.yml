@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mercari-sweep
+  group: goods-sweep
   cancel-in-progress: false
 jobs:
   run:

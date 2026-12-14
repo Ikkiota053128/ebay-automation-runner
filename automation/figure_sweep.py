@@ -10,8 +10,9 @@ from common import ROOT, jst, load_json, save_json, timetable, notify, settings
 
 FX = float((settings().get("値付けの式_第5章") or {}).get("為替_円per米ドル") or 150)
 # 12/14 21:48 オーナー「フィギュアもいいけど、小さくて軽いアニメ系も自動リサーチして」：KIND=goods でアニメの小さいグッズを探す
-GOODS = os.environ.get("KIND") == "goods"
-NAME = "アニメグッズ" if GOODS else "フィギュア"
+KIND = os.environ.get("KIND") or "figure"
+GOODS = KIND != "figure"   # 12/14 21:48 グッズ・12/15 06:51 オーナー「これらも全てリサーチに入れて」：ゲーム・トレカも
+NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ"}.get(KIND, "フィギュア")
 tt = timetable(NAME + "の地引網") or {}
 if tt.get("実行") is False:
     print("止めている"); sys.exit(0)
@@ -26,6 +27,24 @@ NG = re.compile(r"非公式|互換|海外版|海外製|中国製|ノーブラン
 BIGG = re.compile(r"特大|BIG|ビッグ|ジャンボ|等身大|抱き枕|クッション|タペストリー|ポスター|ブランケット|毛布|のぼり|"
                   r"フィギュア|ねんどろいど|figma|プライズ|カード|トレカ|ポケカ|ウエハース|シール|ステッカー|CD|DVD|Blu-?ray|ゲーム|ソフト|"
                   r"Tシャツ|パーカー|バッグ|リュック|漫画|コミック|画集|雑誌", re.I)
+# ゲーム：据え置きの本体（大きい・重い）は外す。携帯機の本体・ソフト・周辺機器は探す。カードは外す
+GAMEBAD = re.compile(r"(PS5|PS4|PS3|PS2|プレステ|プレイステーション\s*[2-5]|Xbox|セガサターン|メガドライブ|ドリームキャスト|ゲームキューブ|Wii\s*U?|スーパーファミコン|ファミコン|NINTENDO\s*64|ニンテンドウ64)\s*本体|"
+                     r"本体.{0,6}(PS5|PS4|PS3|Xbox)|アーケード|筐体|モニター|テレビ|カード|トレカ|攻略本|設定資料|サントラ|ジャンク", re.I)
+# トレカ：ポケモンカードは別の店（Japan Card Treasure7）とぶつかるので外す。オリパ・ストレージ・まとめは外す
+CARDBAD = re.compile(r"ポケモン|ポケカ|pokemon|オリパ|オリジナルパック|ストレージ|まとめ|引退|大量|スリーブのみ|ローダー|プレイマット|デッキケース|サプライ|"
+                     r"未開封BOX|BOX|カートン|パック", re.I)
+
+
+def kind_bad(t):
+    if KIND == "goods":
+        return BIGG.search(t)
+    if KIND == "game":
+        return GAMEBAD.search(t)
+    if KIND == "card":
+        return CARDBAD.search(t)
+    return None
+
+
 st = load_json(SP, {"i": 0, "見た": {}})
 n = int(tt.get("1回の検索語_件", 8))
 gap = tt.get("品の間_秒", [10, 16])
@@ -85,7 +104,7 @@ with sync_playwright() as p:
             out["一覧の品"] += 1
             if v < low:
                 continue
-            m = NG.search(title) or (BIGG.search(title) if GOODS else None)
+            m = NG.search(title) or kind_bad(title)
             if m:
                 out["外した"][m.group(0)] = out["外した"].get(m.group(0), 0) + 1
                 continue
@@ -114,7 +133,7 @@ with sync_playwright() as p:
         it["price"] = int(jp.group(1))
         desc = item_desc(pg, t, html)
         name = re.sub(r"\s*(by メルカリ|- メルカリ).*$", "", pg.title() or "").strip() or it["title"]
-        if it["price"] < low or NG.search(name) or NG.search(desc or "") or (GOODS and BIGG.search(name)):
+        if it["price"] < low or NG.search(name) or NG.search(desc or "") or kind_bad(name):
             continue
         photos = []
         for u in re.findall(r"https://static\.mercdn\.net/item/detail/orig/photos/%s_\d+\.jpg" % mid.group(1), html):
@@ -122,7 +141,7 @@ with sync_playwright() as p:
                 photos.append(u)
         if len(photos) < 3:
             continue
-        cid = ("ag:" if GOODS else "fg:") + mid.group(1)
+        cid = {"goods": "ag:", "game": "gm:", "card": "tc:"}.get(KIND, "fg:") + mid.group(1)
         q[cid] = {"id": cid, "title": name, "price": it["price"], "url": "https://jp.mercari.com/item/" + mid.group(1), "photos": photos[:24],
                   "dom": 0 if re.search(r"送料込み|送料無料", t) else int(tt.get("送料別の国内送料_円", 1000)), "説明": desc,
                   "src": "メルカリ", "検索語": kw, "t": time.time()}

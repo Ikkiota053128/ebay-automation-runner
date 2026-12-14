@@ -14,8 +14,9 @@ from price_adjust import JUNK
 from ai_fill import gemini
 
 # 12/14 21:48 オーナー「小さくて軽いアニメ系も自動リサーチして」：KIND=goods でアニメの小さいグッズを判定する（はじめはドライランだけ）
-GOODS = os.environ.get("KIND") == "goods"
-NAME = "アニメグッズ" if GOODS else "フィギュア"
+KIND = os.environ.get("KIND") or "figure"
+GOODS = KIND != "figure"   # グッズ・ゲーム・トレカは、出品の道を作るまでドライランだけ（12/15 06:51 オーナー「これらも全てリサーチに入れて」）
+NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ"}.get(KIND, "フィギュア")
 D = os.path.join(ROOT, "data", NAME)
 tt = timetable(NAME + "の判定") or {}
 cfg = load_json(os.path.join(D, "判定.json"), {"本番": False})
@@ -39,7 +40,36 @@ Rules:
 - Use only what the title says; do not guess numbers or prizes.
 Items:
 """
-if GOODS:
+if KIND == "game":
+    BAD_EN = re.compile(r"bootleg|repro|reproduction|custom|modded|mod\b|homebrew|unofficial|lot\b|lot of|bundle|box only|case only|manual only|empty|"
+                        r"broken|damaged|junk|for parts|not working|card\b|guide|strategy|soundtrack|ost\b|poster|figure|amiibo", re.I)
+    PROMPT = """You convert Japanese flea-market titles of VIDEO GAMES (software, handheld consoles, controllers and accessories) into eBay US search keys.
+For each item (### <id>), answer ONE line of JSON only, in the same order, like:
+### <id>
+{"official": true, "adult": false, "bundle": false, "maker": "Nintendo", "line": "", "series": "Pokemon", "character": "", "key_character": "Emerald", "prize": "", "number": "", "platform": "Game Boy Advance", "platform_key": "gba", "item_type": "Game", "type_key": "game", "query": "Pokemon Emerald Game Boy Advance Japanese", "name_en": "Pokemon Emerald Version Game Boy Advance GBA Japanese"}
+Rules:
+- "platform": the console as eBay sellers write it (PS5, PS4, PS Vita, PSP, Nintendo Switch, 3DS, DS, Game Boy Advance, Game Boy Color, Game Boy, Super Famicom, Famicom, ...). "platform_key": ONE lowercase word or short code eBay titles use for it (ps5, ps4, vita, psp, switch, 3ds, ds, gba, gbc, famicom, ...).
+- "item_type": Game, Console, Controller or Accessory. "type_key": game / console / controller / the most distinctive word for the accessory (camera, headset, ...).
+- "key_character": the single most distinctive English word of the GAME TITLE (for a console or accessory: its model like CFI-ZEY1G, PSP-3000, or its colour/edition word). "series": the game series in English.
+- "official": false for bootleg / repro / modded / custom. "bundle": true for sets/lots/multiple games. "adult": true for adult games.
+- Use only what the title says.
+Items:
+"""
+elif KIND == "card":
+    BAD_EN = re.compile(r"proxy|custom|fan ?made|orica|unofficial|fake|reprint|lot\b|lot of|bundle|bulk|sleeve|playmat|deck box|binder|"
+                        r"booster box|sealed box|case\b|pokemon|damaged|creased", re.I)
+    PROMPT = """You convert Japanese flea-market titles of TRADING CARDS (One Piece Card Game, Yu-Gi-Oh!, Dragon Ball, Union Arena, Weiss Schwarz, Duel Masters, Digimon, ...; NOT Pokemon) into eBay US search keys.
+For each item (### <id>), answer ONE line of JSON only, in the same order, like:
+### <id>
+{"official": true, "adult": false, "bundle": false, "maker": "Bandai", "line": "One Piece Card Game", "series": "One Piece", "character": "Monkey D. Luffy", "key_character": "Luffy", "prize": "", "number": "OP05-119", "rarity": "SEC", "item_type": "Card", "type_key": "card", "query": "OP05-119 Luffy SEC One Piece Card Game Japanese", "name_en": "One Piece Card Game OP05-119 Monkey D. Luffy SEC Japanese"}
+Rules:
+- "number": the card number exactly as printed (OP05-119, QCCU-JP001, BT1-111, ...). "" if the title has none.
+- "rarity": the rarity code (SEC, SR, UR, QCSE, SP, P, ...) if written, else "". "key_character": the most distinctive English word of the card name.
+- "official": false for proxy / orica / fake / fan made. "bundle": true for sets/lots/multiple cards. "adult": true for adult items. Pokemon cards: official false.
+- Use only what the title says.
+Items:
+"""
+elif GOODS:
     BAD_EN = re.compile(r"custom|bootleg|knock ?off|replica|fan ?made|unofficial|lot\b|lot of|set of|bundle|complete set|box only|empty|"
                         r"broken|damaged|junk|for parts|figure|figurine|statue|nendoroid|figma|card\b|poster|t-?shirt|book\b|manga\b|dvd|blu-?ray|"
                         r"nsfw|adult|18\+|r18|cushion|pillow|dakimakura|tapestry|jumbo|big size|life size", re.I)
@@ -68,6 +98,19 @@ def ask(batch):
 
 def must_ok(t, g):
     t = t.lower()
+    if KIND == "game":   # ゲーム：機種とタイトル（本体・周辺機器は型番）と種類がタイトルにあれば同じ品
+        pk, kc = (g.get("platform_key") or "").lower(), (g.get("key_character") or "").lower()
+        if not pk or not kc or kc not in t or not re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(pk), t):
+            return False
+        if (g.get("item_type") or "").lower() == "console" and "console" not in t and "system" not in t:
+            return False
+        return True
+    if KIND == "card":   # トレカ：カードの番号（OP05-119 など）がタイトルにそのまま入っていれば同じ品。レアリティも書いてあれば合わせる
+        num = (g.get("number") or "").lower()
+        if not num or num not in t or (g.get("key_character") and g["key_character"].lower() not in t):
+            return False
+        rr = (g.get("rarity") or "").lower()
+        return not rr or bool(re.search(r"(?<![a-z])%s(?![a-z])" % re.escape(rr), t))
     if GOODS:   # グッズ：キャラクターと種類（acrylic・keychain・badge・plush など）がタイトルにあれば同じ品。一番くじは賞も
         tk = (g.get("type_key") or "").lower()
         if not tk or tk not in t or not g.get("key_character") or g["key_character"].lower() not in t:
@@ -102,6 +145,10 @@ def must_ok(t, g):
 
 def size_of(c, g):
     t = (c["title"] or "") + " " + (g.get("line") or "")
+    if KIND == "card":   # トレカ：1枚（ローダーに入れて封筒・小さい箱）
+        return 80, "15x11x2"
+    if KIND == "game":   # ゲーム：携帯機の本体・周辺機器は少し大きい箱、ソフトは小さい箱
+        return (700, "25x18x10") if (g.get("item_type") or "").lower() in ("console", "controller", "accessory") else (200, "20x15x4")
     if GOODS:   # 小さくて軽いグッズ：ぬいぐるみ・マスコットは少し大きい箱
         return (350, "25x20x12") if re.search(r"ぬいぐるみ|マスコット|plush", t + " " + (g.get("item_type") or ""), re.I) else (150, "18x13x4")
     if re.search(r"1/[4-8]|スケール|scale", t, re.I):
@@ -230,7 +277,7 @@ def main():
                 r.update(結論="あとで", 理由="Gemini の答えに無かった"); res.append(r); continue
             if g.get("official") is False or g.get("adult") or g.get("bundle"):
                 r.update(結論="見送り", 理由="非公式・成人向け・まとめ売りの疑い（Gemini）")
-            elif not (g.get("query") and g.get("key_character") and (g.get("type_key") if GOODS else (g.get("line") or g.get("number")))):
+            elif not (g.get("query") and g.get("key_character") and ({"card": g.get("number"), "game": g.get("platform_key")}.get(KIND, g.get("type_key")) if GOODS else (g.get("line") or g.get("number")))):
                 r.update(結論="見送り", 理由="シリーズかキャラクターが読めない（同じ品と比べられない）")
             else:
                 cond = judge.cond_of(c["title"]) or 3000
