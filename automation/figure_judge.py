@@ -13,10 +13,13 @@ import judge
 from price_adjust import JUNK
 from ai_fill import gemini
 
-D = os.path.join(ROOT, "data", "フィギュア")
-tt = timetable("フィギュアの判定") or {}
+# 12/14 21:48 オーナー「小さくて軽いアニメ系も自動リサーチして」：KIND=goods でアニメの小さいグッズを判定する（はじめはドライランだけ）
+GOODS = os.environ.get("KIND") == "goods"
+NAME = "アニメグッズ" if GOODS else "フィギュア"
+D = os.path.join(ROOT, "data", NAME)
+tt = timetable(NAME + "の判定") or {}
 cfg = load_json(os.path.join(D, "判定.json"), {"本番": False})
-OUTP = os.path.join(ROOT, "data", "判定", "フィギュアの判定.json")
+OUTP = os.path.join(ROOT, "data", "判定", NAME + "の判定.json")
 MODELS = tt.get("モデル") or ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
 BATCH = int(tt.get("まとめて聞く_品", 20))
 N = int(tt.get("1回の件数", 40))
@@ -36,6 +39,14 @@ Rules:
 - Use only what the title says; do not guess numbers or prizes.
 Items:
 """
+if GOODS:
+    BAD_EN = re.compile(r"custom|bootleg|knock ?off|replica|fan ?made|unofficial|lot\b|lot of|set of|bundle|complete set|box only|empty|"
+                        r"broken|damaged|junk|for parts|figure|figurine|statue|nendoroid|figma|card\b|poster|t-?shirt|book\b|manga\b|dvd|blu-?ray|"
+                        r"nsfw|adult|18\+|r18|cushion|pillow|dakimakura|tapestry|jumbo|big size|life size", re.I)
+    PROMPT = PROMPT.replace("anime FIGURES", "small anime GOODS (acrylic stands, keychains, can badges, small plush mascots, rubber straps)").replace(
+        '"number": "", ', '"number": "", "item_type": "Acrylic Stand", "type_key": "acrylic", ').replace(
+        '- Use only what the title says', '- "item_type": the kind of goods in English as eBay sellers write it; "type_key": ONE lowercase word for it that eBay titles use '
+        '(acrylic, keychain, badge, plush, strap, ...). "line": the goods line if any (Ichiban Kuji, Banpresto, Movic, ...), else "".\n- Use only what the title says')
 
 
 def ask(batch):
@@ -57,6 +68,19 @@ def ask(batch):
 
 def must_ok(t, g):
     t = t.lower()
+    if GOODS:   # グッズ：キャラクターと種類（acrylic・keychain・badge・plush など）がタイトルにあれば同じ品。一番くじは賞も
+        tk = (g.get("type_key") or "").lower()
+        if not tk or tk not in t or not g.get("key_character") or g["key_character"].lower() not in t:
+            return False
+        if g.get("series") and not any(w.lower() in t for w in re.findall(r"[A-Za-z]{4,}", g["series"])[:3] or [g["series"]]):
+            return False
+        if "ichiban kuji" in (g.get("line") or "").lower():
+            if not g.get("prize"):
+                return False
+            p = re.escape(g["prize"].lower())
+            if not re.search(r"(prize\s*%s\b|\b%s\s*prize|\b%s賞)" % (p, p, p), t):
+                return False
+        return True
     ln = (g.get("line") or "").lower()
     # 番号のあるシリーズ（ねんどろいど・figma）は番号、一番くじは賞が無いと同じ品と決められない（別の番号・別の賞と比べてしまう）
     if re.search(r"nendoroid|figma", ln) and not g.get("number"):
@@ -78,6 +102,8 @@ def must_ok(t, g):
 
 def size_of(c, g):
     t = (c["title"] or "") + " " + (g.get("line") or "")
+    if GOODS:   # 小さくて軽いグッズ：ぬいぐるみ・マスコットは少し大きい箱
+        return (350, "25x20x12") if re.search(r"ぬいぐるみ|マスコット|plush", t + " " + (g.get("item_type") or ""), re.I) else (150, "18x13x4")
     if re.search(r"1/[4-8]|スケール|scale", t, re.I):
         return 1800, "45x32x30"
     if re.search(r"ねんどろいど|nendoroid|figma|q ?posket|ちびきゅん|ワーコレ|wcf", t, re.I):
@@ -204,7 +230,7 @@ def main():
                 r.update(結論="あとで", 理由="Gemini の答えに無かった"); res.append(r); continue
             if g.get("official") is False or g.get("adult") or g.get("bundle"):
                 r.update(結論="見送り", 理由="非公式・成人向け・まとめ売りの疑い（Gemini）")
-            elif not (g.get("query") and g.get("key_character") and (g.get("line") or g.get("number"))):
+            elif not (g.get("query") and g.get("key_character") and (g.get("type_key") if GOODS else (g.get("line") or g.get("number")))):
                 r.update(結論="見送り", 理由="シリーズかキャラクターが読めない（同じ品と比べられない）")
             else:
                 cond = judge.cond_of(c["title"]) or 3000
@@ -256,7 +282,7 @@ def main():
                             r.update(結論="見送り", 理由="%d番目の値段になる（最安か2番目だけ出す）" % (1 + sum(1 for x in comps if x[0] < price)))
                         else:
                             r.update(結論="GO")
-                            if live:
+                            if live and not GOODS:   # グッズはドライランだけ（出品の道はオーナーが判定の一覧を見て OK してから足す）
                                 tj = timetable("判定と出品") or {}
                                 cap, never = float(tj.get("今出す売値の上限_ドル", 0) or 0), float(tj.get("出さない売値の上限_ドル", 0) or 0)
                                 key = fig_key(g)
@@ -297,7 +323,7 @@ def main():
     save_json(os.path.join(D, "判定済み.json"), {k: v for k, v in done.items() if time.time() - v["t"] < 14 * 86400})
     cnt = collections.Counter(x["結論"] for x in res)
     gos = [x for x in res if x["結論"] == "GO"]
-    msg = "【フィギュアの判定%s】%s 判定 %d品：%s" % ("・出品" if live else "・ドライラン", jst(), len(res), "・".join("%s %d" % kv for kv in cnt.most_common()))
+    msg = "【" + NAME + "の判定%s】%s 判定 %d品：%s" % ("・出品" if live else "・ドライラン", jst(), len(res), "・".join("%s %d" % kv for kv in cnt.most_common()))
     for x in gos[:10]:
         msg += "\n✓ %s｜仕入 %d円 → $%.2f（利益 %d円・競合 %d品）%s" % ((x["英語"].get("name_en") or x["商品名"])[:60], x["仕入値"], x["値段"], x["利益"], x["競合の数"], x["url"])
     for sku, lid, title, price in listed:

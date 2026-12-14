@@ -9,16 +9,23 @@ from page_desc import item_desc
 from common import ROOT, jst, load_json, save_json, timetable, notify, settings
 
 FX = float((settings().get("値付けの式_第5章") or {}).get("為替_円per米ドル") or 150)
-tt = timetable("フィギュアの地引網") or {}
+# 12/14 21:48 オーナー「フィギュアもいいけど、小さくて軽いアニメ系も自動リサーチして」：KIND=goods でアニメの小さいグッズを探す
+GOODS = os.environ.get("KIND") == "goods"
+NAME = "アニメグッズ" if GOODS else "フィギュア"
+tt = timetable(NAME + "の地引網") or {}
 if tt.get("実行") is False:
     print("止めている"); sys.exit(0)
-D = os.path.join(ROOT, "data", "フィギュア")
+D = os.path.join(ROOT, "data", NAME)
 SP, QP = os.path.join(D, "状態.json"), os.path.join(D, "候補.json")
 WORDS = load_json(os.path.join(D, "検索語.json"), [])
 # 出さない品（eBay の決まり：偽物・非公式品は出品禁止、成人向けは制限。返品の元になるジャンク・破損・まとめ売り）
 NG = re.compile(r"非公式|互換|海外版|海外製|中国製|ノーブランド|模造|コピー|レプリカ|リペイント|改造|カスタム|ガレージキット|ガレキ|同人|手作り|ハンドメイド|"
                 r"自作|R-?18|18禁|成人向|アダルト|キャストオフ|エロ|ジャンク|破損|欠品|欠損|折れ|難あり|訳あり|まとめ売り|まとめ|セット売り|詰め合わせ|"
                 r"\d+体セット|\d+点セット|\d+種セット|\d+種類|セット|大量|空箱|箱のみ|台座のみ|パーツのみ|部品", re.I)
+# グッズ：大きい品（特大・抱き枕・クッション・タペストリーなど）・カード・フィギュア・服・本・ゲームは外す
+BIGG = re.compile(r"特大|BIG|ビッグ|ジャンボ|等身大|抱き枕|クッション|タペストリー|ポスター|ブランケット|毛布|のぼり|"
+                  r"フィギュア|ねんどろいど|figma|プライズ|カード|トレカ|ポケカ|ウエハース|シール|ステッカー|CD|DVD|Blu-?ray|ゲーム|ソフト|"
+                  r"Tシャツ|パーカー|バッグ|リュック|漫画|コミック|画集|雑誌", re.I)
 st = load_json(SP, {"i": 0, "見た": {}})
 n = int(tt.get("1回の検索語_件", 8))
 gap = tt.get("品の間_秒", [10, 16])
@@ -78,7 +85,7 @@ with sync_playwright() as p:
             out["一覧の品"] += 1
             if v < low:
                 continue
-            m = NG.search(title)
+            m = NG.search(title) or (BIGG.search(title) if GOODS else None)
             if m:
                 out["外した"][m.group(0)] = out["外した"].get(m.group(0), 0) + 1
                 continue
@@ -107,7 +114,7 @@ with sync_playwright() as p:
         it["price"] = int(jp.group(1))
         desc = item_desc(pg, t, html)
         name = re.sub(r"\s*(by メルカリ|- メルカリ).*$", "", pg.title() or "").strip() or it["title"]
-        if it["price"] < low or NG.search(name) or NG.search(desc or ""):
+        if it["price"] < low or NG.search(name) or NG.search(desc or "") or (GOODS and BIGG.search(name)):
             continue
         photos = []
         for u in re.findall(r"https://static\.mercdn\.net/item/detail/orig/photos/%s_\d+\.jpg" % mid.group(1), html):
@@ -115,7 +122,7 @@ with sync_playwright() as p:
                 photos.append(u)
         if len(photos) < 3:
             continue
-        cid = "fg:" + mid.group(1)
+        cid = ("ag:" if GOODS else "fg:") + mid.group(1)
         q[cid] = {"id": cid, "title": name, "price": it["price"], "url": "https://jp.mercari.com/item/" + mid.group(1), "photos": photos[:24],
                   "dom": 0 if re.search(r"送料込み|送料無料", t) else int(tt.get("送料別の国内送料_円", 1000)), "説明": desc,
                   "src": "メルカリ", "検索語": kw, "t": time.time()}
@@ -125,7 +132,7 @@ st["見た"] = dict(list(st["見た"].items())[-8000:])
 save_json(SP, st)
 save_json(QP, sorted(q.values(), key=lambda c: -c["t"])[: int(tt.get("候補の上限_件", 1000))])
 save_json(os.path.join(D, "最後.json"), out)
-msg = "【フィギュアの地引網】%s 検索 %d回・一覧 %d品・候補に %d品（候補の合計 %d）" % (jst(), out["検索"], out["一覧の品"], len(out["選んだ"]), len(q))
+msg = "【" + NAME + "の地引網】%s 検索 %d回・一覧 %d品・候補に %d品（候補の合計 %d）" % (jst(), out["検索"], out["一覧の品"], len(out["選んだ"]), len(q))
 if out["止めた"]:
     msg += "\n⛔ 止めた：" + out["止めた"]; notify(msg)
 print(msg)
