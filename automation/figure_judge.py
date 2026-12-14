@@ -187,10 +187,16 @@ def main():
     res, model = [], ""
     for i in range(0, len(cands), BATCH):
         grp = cands[i:i + BATCH]
-        try:
-            ans, model = ask(grp)
-        except Exception as e:
-            print("Gemini に聞けなかった：", str(e)[:200]); break
+        ans = None
+        for tries in range(3):   # Gemini が時間切れのときは、少し待って3回まで
+            try:
+                ans, model = ask(grp)
+                break
+            except Exception as e:
+                print("Gemini に聞けなかった（%d回目）：" % (tries + 1), str(e)[:200])
+                time.sleep(20)
+        if ans is None:
+            break
         for c in grp:
             g = ans.get(c["id"])
             r = {"id": c["id"], "url": c["url"], "仕入値": c["price"], "商品名": c["title"][:80], "英語": g or {}}
