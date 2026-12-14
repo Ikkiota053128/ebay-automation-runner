@@ -16,7 +16,7 @@ from ai_fill import gemini
 # 12/14 21:48 オーナー「小さくて軽いアニメ系も自動リサーチして」：KIND=goods でアニメの小さいグッズを判定する（はじめはドライランだけ）
 KIND = os.environ.get("KIND") or "figure"
 GOODS = KIND != "figure"   # グッズ・ゲーム・トレカは、出品の道を作るまでドライランだけ（12/15 06:51 オーナー「これらも全てリサーチに入れて」）
-NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ"}.get(KIND, "フィギュア")
+NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ", "apparel": "アパレル"}.get(KIND, "フィギュア")
 D = os.path.join(ROOT, "data", NAME)
 tt = timetable(NAME + "の判定") or {}
 cfg = load_json(os.path.join(D, "判定.json"), {"本番": False})
@@ -40,7 +40,22 @@ Rules:
 - Use only what the title says; do not guess numbers or prizes.
 Items:
 """
-if KIND == "game":
+if KIND == "apparel":
+    BAD_EN = re.compile(r"replica|fake|bootleg|inspired|custom|lot\b|lot of|bundle|bulk|wholesale|damaged|stain|hole|for parts|sneaker|shoe|boot|"
+                        r"louis vuitton|chanel|hermes|gucci|prada|dior|balenciaga|supreme|nike|adidas|jordan|kids|toddler|baby", re.I)
+    PROMPT = """You convert Japanese flea-market titles of CLOTHING (Japanese designer brands, official anime/character apparel, Japanese vintage) into eBay US search keys.
+For each item (### <id>), answer ONE line of JSON only, in the same order, like:
+### <id>
+{"official": true, "adult": false, "bundle": false, "maker": "A Bathing Ape", "line": "", "series": "BAPE", "character": "", "key_character": "Shark", "prize": "", "number": "", "item_type": "Hoodie", "type_key": "hoodie", "brand_key": "bape", "size": "L", "department": "Men", "query": "BAPE Shark Hoodie", "name_en": "A Bathing Ape BAPE Shark Full Zip Hoodie"}
+Rules:
+- "maker": the brand as sold on eBay (A Bathing Ape, Comme des Garcons, Issey Miyake, Kapital, Neighborhood, WTAPS, Visvim, Undercover, Yohji Yamamoto, Momotaro Jeans, Evisu, ...). "brand_key": ONE lowercase word eBay titles always use for that brand (bape, garcons, miyake, kapital, neighborhood, wtaps, visvim, undercover, yohji, momotaro, evisu, ...). For anime apparel: the anime title word (e.g. "dragon ball" -> "dragon").
+- "item_type": T-Shirt, Hoodie, Sweatshirt, Shirt, Jacket, Souvenir Jacket, Jeans, Pants, Cap, Scarf, ... "type_key": ONE lowercase word eBay titles use for it (shirt, hoodie, sweatshirt, jacket, jeans, pants, cap, ...).
+- "key_character": the most distinctive word of the design/line/collab/character (Shark, Camo, Pleats, Homme Plisse, Goku, ...) or "" if none. "size": the size as written (S, M, L, XL, 1, 2, 3, 30, ...) or "". "department": Men, Women or Unisex Adult.
+- "official": false for fake / replica / bootleg / unofficial character items. "bundle": true for sets/lots. "adult": true for adult items.
+- Use only what the title says.
+Items:
+"""
+elif KIND == "game":
     BAD_EN = re.compile(r"bootleg|repro|reproduction|custom|modded|mod\b|homebrew|unofficial|lot\b|lot of|bundle|box only|case only|manual only|empty|"
                         r"broken|damaged|junk|for parts|not working|card\b|guide|strategy|soundtrack|ost\b|poster|figure|amiibo", re.I)
     PROMPT = """You convert Japanese flea-market titles of VIDEO GAMES (software, handheld consoles, controllers and accessories) into eBay US search keys.
@@ -98,6 +113,11 @@ def ask(batch):
 
 def must_ok(t, g):
     t = t.lower()
+    if KIND == "apparel":   # アパレル：ブランドと服の種類（＋デザインの言葉があればそれも）がタイトルにあれば同じ品
+        bk, tk, kc = (g.get("brand_key") or "").lower(), (g.get("type_key") or "").lower(), (g.get("key_character") or "").lower()
+        if not bk or not tk or bk not in t or tk not in t:
+            return False
+        return not kc or all(w in t for w in kc.split()[:2])
     if KIND == "game":   # ゲーム：機種とタイトル（本体・周辺機器は型番）と種類がタイトルにあれば同じ品
         pk, kc = (g.get("platform_key") or "").lower(), (g.get("key_character") or "").lower()
         if not pk or not kc or kc not in t or not re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(pk), t):
@@ -145,6 +165,13 @@ def must_ok(t, g):
 
 def size_of(c, g):
     t = (c["title"] or "") + " " + (g.get("line") or "")
+    if KIND == "apparel":   # アパレル：服の種類で箱と重さ
+        ty = (g.get("type_key") or "").lower()
+        if re.search(r"jacket|coat|parka", ty):
+            return 1200, "40x30x10"
+        if re.search(r"hoodie|sweat|knit|sweater|jeans|pants|denim", ty):
+            return 800, "35x28x8"
+        return 350, "30x25x4"
     if KIND == "card":   # トレカ：1枚（ローダーに入れて封筒・小さい箱）
         return 80, "15x11x2"
     if KIND == "game":   # ゲーム：携帯機の本体・周辺機器は少し大きい箱、ソフトは小さい箱
@@ -277,7 +304,7 @@ def main():
                 r.update(結論="あとで", 理由="Gemini の答えに無かった"); res.append(r); continue
             if g.get("official") is False or g.get("adult") or g.get("bundle"):
                 r.update(結論="見送り", 理由="非公式・成人向け・まとめ売りの疑い（Gemini）")
-            elif not (g.get("query") and g.get("key_character") and ({"card": g.get("number"), "game": g.get("platform_key")}.get(KIND, g.get("type_key")) if GOODS else (g.get("line") or g.get("number")))):
+            elif not (g.get("query") and (g.get("key_character") or KIND == "apparel") and ({"card": g.get("number"), "game": g.get("platform_key"), "apparel": g.get("brand_key")}.get(KIND, g.get("type_key")) if GOODS else (g.get("line") or g.get("number")))):
                 r.update(結論="見送り", 理由="シリーズかキャラクターが読めない（同じ品と比べられない）")
             else:
                 cond = judge.cond_of(c["title"]) or 3000

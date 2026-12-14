@@ -12,7 +12,7 @@ FX = float((settings().get("値付けの式_第5章") or {}).get("為替_円per�
 # 12/14 21:48 オーナー「フィギュアもいいけど、小さくて軽いアニメ系も自動リサーチして」：KIND=goods でアニメの小さいグッズを探す
 KIND = os.environ.get("KIND") or "figure"
 GOODS = KIND != "figure"   # 12/14 21:48 グッズ・12/15 06:51 オーナー「これらも全てリサーチに入れて」：ゲーム・トレカも
-NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ"}.get(KIND, "フィギュア")
+NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ", "apparel": "アパレル"}.get(KIND, "フィギュア")
 tt = timetable(NAME + "の地引網") or {}
 if tt.get("実行") is False:
     print("止めている"); sys.exit(0)
@@ -35,7 +35,16 @@ CARDBAD = re.compile(r"ポケモン|ポケカ|pokemon|オリパ|オリジナル�
                      r"未開封BOX|BOX|カートン|パック", re.I)
 
 
+# アパレル（12/15 07:01 オーナー「今後は、アパレルとアニメを中心に出品！」）：スニーカー・靴・高級ブランドは入れない（本物の確かめ・返品の危険）
+APPBAD = re.compile(r"スニーカー|シューズ|靴|ブーツ|サンダル|ローファー|パンプス|ヴィトン|LOUIS ?VUITTON|シャネル|CHANEL|エルメス|HERMES|グッチ|GUCCI|プラダ|PRADA|"
+                    r"ディオール|DIOR|バレンシアガ|BALENCIAGA|セリーヌ|CELINE|サンローラン|フェンディ|FENDI|ボッテガ|ロエベ|LOEWE|モンクレール|MONCLER|カナダグース|"
+                    r"ノースフェイス|NORTH ?FACE|シュプリーム|SUPREME|ナイキ|NIKE|アディダス|ADIDAS|ジョーダン|JORDAN|ニューバランス|"
+                    r"下着|ショーツ|ブラ|水着|靴下|ソックス|マスク|子供服|ベビー|キッズ|着物|浴衣|振袖|ダウン|毛皮|ファー|レザージャケット|革ジャン|ライダース", re.I)
+
+
 def kind_bad(t):
+    if KIND == "apparel":
+        return APPBAD.search(t)
     if KIND == "goods":
         return BIGG.search(t)
     if KIND == "game":
@@ -141,7 +150,7 @@ with sync_playwright() as p:
                 photos.append(u)
         if len(photos) < 3:
             continue
-        cid = {"goods": "ag:", "game": "gm:", "card": "tc:"}.get(KIND, "fg:") + mid.group(1)
+        cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:"}.get(KIND, "fg:") + mid.group(1)
         q[cid] = {"id": cid, "title": name, "price": it["price"], "url": "https://jp.mercari.com/item/" + mid.group(1), "photos": photos[:24],
                   "dom": 0 if re.search(r"送料込み|送料無料", t) else int(tt.get("送料別の国内送料_円", 1000)), "説明": desc,
                   "src": "メルカリ", "検索語": kw, "t": time.time()}
