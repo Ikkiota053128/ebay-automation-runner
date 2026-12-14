@@ -308,6 +308,13 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
         _jr = ""
     if _jr:
         raise RuntimeError("返品されやすい品（仕入れ先に「%s」）なので出さない" % _jr)
+    # 12/14 09:49 オーナー「ガラケーもいれて」：日本の携帯は SIM フリー（SIM ロック解除済み）の品だけ。赤ロム・利用制限△×は出さない
+    if str(cat) == "9355":
+        _tx = "%s %s" % (c.get("title", ""), cn.get("_src", ""))
+        if re.search(r"赤ロム|利用制限\s*[:：]?\s*[×✕xX△▲]|制限\s*[×✕△]|判定\s*[×✕△]|SIMロック(あり|有)|ロック解除(不可|なし|されていません)", _tx):
+            raise RuntimeError("携帯：赤ロム・利用制限△×・SIMロックありは出さない")
+        if not re.search(r"SIM\s*フリー|SIMフリー|SIM\s*ロック\s*解除|ロック解除済|SIM\s*free|unlocked", _tx, re.I):
+            raise RuntimeError("携帯：SIMフリー（SIMロック解除済み）と書いていないので出さない")
     # 12/08 04:22 オーナー「状態も合わせて」：中古の状態を仕入れ先の表示に合わせる（良く書く側には変えない）
     if cond >= 3000:
         try:
@@ -363,6 +370,11 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
         v = vals.get(k, "Does not apply")
         if v == "{型番}":
             return model
+        if v == "{競合}":   # 12/14 09:49：型番で決まる必ず入れる項目（携帯の Storage Capacity など）は、同じ型番の競合2品以上・3分の2以上が同じ値のときだけ
+            got = _comp_aspect(brand, model, cat, k)
+            if not got:
+                raise RuntimeError("%s が同じ型番の競合から分からない（必ず入れる項目）" % k)
+            return got
         if v == "{接続}":   # 11/23：ヘッドホンの Connectivity（必ず入れる項目）
             return "Wireless" if re.search(r"TW|BT|Bluetooth|Wireless|ワイヤレス", "%s %s" % (model, c.get("title", "")), re.I) else "Wired"
         if v == "{色}":   # 11/23：ヘッドホンの Color（必ず入れる項目）。商品名に色が1つだけのときだけ
@@ -993,6 +1005,36 @@ def main():
     notify("\n".join(msg))
     write_run(NAME, not errs, len(listed), len(errs))
     return 0
+
+_COMP_ASP = {}
+
+
+def _comp_aspect(brand, model, cat, name):
+    """同じ型番の競合（最大4品）の項目 name の値。2品以上・3分の2以上が同じ値のときだけ返す（12/14 09:49 ガラケー）。"""
+    import collections, urllib.parse
+    from common import Ebay as _Eb
+    import comp_fill
+    key = (brand, model, str(cat))
+    if key not in _COMP_ASP:
+        eb = _Eb()
+        vals = []
+        try:
+            me = (settings().get("セラー名") or "ihdj_81").lower()
+        except Exception:
+            me = "ihdj_81"
+        for it in comp_fill.comps(eb, brand, model, cat, me, set()):
+            try:
+                _, j = eb.call("GET", "/buy/browse/v1/item/" + urllib.parse.quote(it["itemId"]), kind="app",
+                               headers={"X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
+                vals.append({a["name"]: a["value"] for a in (j.get("localizedAspects") or [])})
+            except Exception:
+                continue
+        _COMP_ASP[key] = vals
+    vs = [d.get(name) for d in _COMP_ASP[key] if d.get(name) and not re.match(r"(?i)does not apply|n/?a|unknown", d.get(name))]
+    if not vs:
+        return None
+    v, n = collections.Counter(vs).most_common(1)[0]
+    return v if n >= 2 and n * 3 >= len(vs) * 2 else None
 
 
 if __name__ == "__main__":
