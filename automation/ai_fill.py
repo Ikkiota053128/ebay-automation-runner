@@ -253,8 +253,10 @@ def main():
                     vn = re.sub(r"[^a-z0-9]", "", v.lower())
                     if kl == "brand" and vn and tw0 and vn not in nt and re.sub(r"[^a-z0-9]", "", tw0) not in vn:
                         bad.append("Brand=%s" % v)
+                    # 12/14 19:31 オーナー「はい」：型番は、数字を含むいちばん長いことば（AW130・2500S など）がタイトルにあれば同じ品とみなす
+                    _tk = sorted((re.sub(r"[^a-z0-9]", "", t.lower()) for t in re.split(r"[\s/]+", v) if re.search(r"\d", t)), key=len, reverse=True)
                     if kl in ("model", "mpn", "reference number", "manufacturer part number") and re.search(r"\d", v) \
-                            and len(vn) >= 3 and vn not in nt and not NA.match(v):
+                            and len(vn) >= 3 and vn not in nt and not (_tk and len(_tk[0]) >= 3 and _tk[0] in nt) and not NA.match(v):
                         bad.append("%s=%s" % (k, v))
             if bad:
                 cfg["済み"][sku] = {"時刻": jst(), "モデル": model, "足した": [], "取りちがえの疑い": bad[:4]}
