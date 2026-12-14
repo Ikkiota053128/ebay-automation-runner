@@ -916,6 +916,10 @@ def main():
             mgo.pop(c["id"], None)
         if live and r["結論"] == "エラー" and re.search(r"already have on eBay|item specific .* is missing|duplicate", str(r.get("理由", "")), re.I):
             r["結論"] = "見送り"   # eBay が重複・必須の項目で止めた品は、毎時やり直さない（同じエラーで枠を使わない）
+        # 12/14 10:27 オーナー「１」：出品の直前に出せないと決まった品（ジャンク・動作未確認・付属品の送料で下限に届かない・色が分からないなど）は、
+        # 1回で「見送り」にして毎回の判定し直しをやめる（14日たつと判定済みから外れて、もう一度判定する）。通信・写真・回数上限のエラーは今までどおりやり直す
+        if live and r["結論"] == "エラー" and str(r.get("理由", "")).startswith("出品データが足りない："):
+            r["結論"] = "見送り"
         if live and r["結論"] in ("GO", "見送り", "人に返す") and (r["結論"] != "GO" or r.get("出品")):   # 影の運転の間は記録しない（GAS に今までどおり送る）
             done[c["id"]] = {"t": r["t"], "結論": r["結論"]}
         time.sleep(0.5)
