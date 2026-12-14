@@ -64,8 +64,25 @@ def dispatch(name):
     return r.returncode == 0, (r.stderr or "")[:200]
 
 
+def inbox_sha():
+    """12/15 08:58 オーナー「判定早くして！」：手動の出品の受付（data/手動/受付.json）が変わったかを1分ごとに見る（データ置き場の鍵は読むだけに使い、ログに出さない）"""
+    tok = os.environ.get("DATA_TOKEN", "")
+    if not tok:
+        return None
+    import urllib.request, urllib.parse
+    u = "https://api.github.com/repos/Ikkiota053128/ebay-automation/commits?per_page=1&path=" + urllib.parse.quote("data/手動/受付.json")
+    req = urllib.request.Request(u, headers={"Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        d = json.loads(r.read().decode())
+    return d[0]["sha"] if d else None
+
+
 def main():
     t0 = time.time()
+    try:
+        seen = inbox_sha()
+    except Exception:
+        seen = None
     jobs = load()
     print("指揮役 開始 %s UTC・見る仕事 %d本" % (dt.datetime.utcnow().strftime("%m/%d %H:%M"), len(jobs)), flush=True)
     done = set()
@@ -92,6 +109,15 @@ def main():
             ok, err = dispatch(name)
             print("%s UTC 動かした %s（予定 %s・前の回 %s）%s" % (now.strftime("%H:%M"), name, slot.strftime("%H:%M"),
                   lc.strftime("%m/%d %H:%M") if lc else "なし", "" if ok else "失敗 " + err), flush=True)
+        try:   # 手動の出品が届いたら、10分を待たずにすぐ受付（→ 判定と出品）を動かす
+            sha = inbox_sha()
+            if sha and seen and sha != seen:
+                ok, err = dispatch("manual_intake.yml")
+                print("%s UTC 手動の出品が届いた → 受付を動かした %s" % (now.strftime("%H:%M"), "" if ok else "失敗 " + err), flush=True)
+            if sha:
+                seen = sha
+        except Exception as e:
+            print("受付を読めない %s" % str(e)[:80], flush=True)
         time.sleep(60 - time.time() % 60 + 2)
     ok, err = dispatch(ME)
     print("指揮役 交代（次を動かした %s）" % ("OK" if ok else "失敗 " + err), flush=True)

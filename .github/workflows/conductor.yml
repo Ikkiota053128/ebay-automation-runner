@@ -23,4 +23,5 @@ jobs:
       - name: 指揮役
         env:
           GH_TOKEN: ${{ github.token }}
+          DATA_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
         run: python3 automation/conductor.py

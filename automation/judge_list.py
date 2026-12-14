@@ -312,7 +312,7 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
         _jr = junk_reason(c.get("title", ""), cn.get("_src", ""))
     except Exception:
         _jr = ""
-    if _jr:
+    if _jr and not c.get("手動"):   # 12/15 08:57 手動の品は出す（状態は仕入れ先の表示に合わせる）
         raise RuntimeError("返品されやすい品（仕入れ先に「%s」）なので出さない" % _jr)
     # 12/14 09:49 オーナー「ガラケーもいれて」：日本の携帯は SIM フリー（SIM ロック解除済み）の品だけ。赤ロム・利用制限△×は出さない
     if str(cat) == "9355":
@@ -701,18 +701,18 @@ def main():
     for c in todo:
         k = mkey(c["型番"])
         r = {"id": c["id"], "url": c["url"], "型番": c["型番"], "仕入値": c["price"], "仕入元の商品名": c["title"][:80]}
-        dup = next((m for m in live_models if same_model(k, m)), None) or (c["型番"] if in_live(c["型番"]) else None)
+        dup = None if c.get("手動") else (next((m for m in live_models if same_model(k, m)), None) or (c["型番"] if in_live(c["型番"]) else None))   # 12/15 08:57 オーナー「手動で出した商品は見送りにせず出品して」
         if dup:
             r.update(結論="見送り", 理由="同じ型番がもう出品中（%s）" % dup)
         elif bad_shop(c["url"]):
             r.update(結論="見送り", 理由="店の規約で使わない店（転売の購入を断る・転載の禁止）")
-        elif tt.get("カメラと時計を出さない") and CAM_WATCH.search(c.get("title") or ""):
+        elif not c.get("手動") and tt.get("カメラと時計を出さない") and CAM_WATCH.search(c.get("title") or ""):
             r.update(結論="見送り", 理由="カメラ・時計（12/15 08:42 オーナー「はい」：手動でもカメラ・時計は出さない）")
-        elif judge.RULE_OUT.search(judge.plain(c["title"])) or judge.RULE_OUT.search(c["型番"]):
+        elif not c.get("手動") and (judge.RULE_OUT.search(judge.plain(c["title"])) or judge.RULE_OUT.search(c["型番"])):
             r.update(結論="見送り", 理由="キャラクター・ゲーム・限定品（決めごとA）")
-        elif BIKE.search(c["title"] or "") or (re.search(r"シマノ|shimano", c["title"] or "", re.I) and BIKE_MODEL.match(c["型番"] or "")):
+        elif not c.get("手動") and BIKE.search(c["title"] or "") or not c.get("手動") and (re.search(r"シマノ|shimano", c["title"] or "", re.I) and BIKE_MODEL.match(c["型番"] or "")):
             r.update(結論="見送り", 理由="自転車の部品（11/23 19:07・11/28 11:44 の決めごと。店に合わない）")
-        elif tt.get("大きい重い品を出さない", True) and (BIG_ALWAYS.search(c["title"] or "") or (HEAVY.search(c["title"] or "") and not LIGHT.search(c["title"] or ""))):
+        elif not c.get("手動") and tt.get("大きい重い品を出さない", True) and (BIG_ALWAYS.search(c["title"] or "") or (HEAVY.search(c["title"] or "") and not LIGHT.search(c["title"] or ""))):
             r.update(結論="見送り", 理由="大きい・重い品（11/28 10:44 オーナー「デカ重そうな商品出品やめて」）")
         elif ip_bad(c["title"]):
             r.update(結論="見送り", 理由="規約のリスクの言葉（%s）" % ip_bad(c["title"]))
@@ -863,7 +863,7 @@ def main():
                                     c["_photos"] = [eb.upload_image(os.path.join(ROOT, f)) for f in c["写真ファイル"][:24]]
                                 except Exception as e:
                                     r.update(結論="エラー", 理由="写真を eBay に上げられない：" + err_text(e)[:300] if isinstance(e, EbayError) else str(e)[:300])
-                            if r["結論"] == "GO" and live and never_usd and price > never_usd:
+                            if r["結論"] == "GO" and live and never_usd and price > never_usd and not c.get("手動"):
                                 r.update(結論="見送り", 理由="売値 $%.2f が出す上限 $%.0f を超える（11/20 7:44 オーナー「今後は1000以上の商品出品しないで」）" % (price, never_usd))
                             # 11/28 07:49 オーナー「アメリカで商品がたくさん回ってて、価格競争になりそうな商品はできる限り出品は後回しにして！」
                             _loc = judge.COMP_LOC.get(judge.norm(c["型番"]), {})
