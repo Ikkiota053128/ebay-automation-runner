@@ -28,6 +28,7 @@ def main():
     eb = Ebay()
     rows = read_ledger()
     _ONLY, _HAND = only_skus(), hand_fixed()
+    _HAND |= {r["SKU"] for r in read_ledger() if str(r.get("SKU", "")).startswith("GFG-")}   # 12/14 フィギュア：型番で競合を探す直しはしない
     if _ONLY:
         rows = [r for r in rows if r.get("SKU") in _ONLY]
         live = True

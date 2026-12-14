@@ -7,7 +7,8 @@
 今はドライラン（data/フィギュア/判定.json の 本番 false）：出品せず、判定の一覧を data/判定/フィギュアの判定.json に書いて Discord に知らせる。"""
 import collections, json, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger
+from common import (ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger, save_ledger, now,
+                    best_offer_terms, listing_limit_left, listing_limit_spend, listing_limit_stopped)
 import judge
 from price_adjust import JUNK
 from ai_fill import gemini
@@ -84,6 +85,85 @@ def size_of(c, g):
     return 900, "32x22x18"
 
 
+CAT = "261055"   # Figures & Statues（必ず入れる項目は Type。12/14 18:38 の下調べ）
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def fig_key(g):
+    return "|".join(x.lower() for x in (g.get("line", ""), g.get("number", ""), g.get("series", ""), g.get("key_character", ""), g.get("prize", "")))
+
+
+def next_sku():
+    p = os.path.join(ROOT, "data", "判定", "SKUの番号.json")
+    d = load_json(p, {"n": 0})
+    d["n"] = int(d["n"]) + 1
+    save_json(p, d)
+    return "GFG-%06d" % d["n"]
+
+
+def esc(x):
+    return str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def make_title(g, cond):
+    base = re.sub(r"\s+", " ", (g.get("name_en") or "").replace("\u3000", " ")).strip()
+    if "figure" not in base.lower():
+        base += " Figure"
+    tail = " %s From Japan" % ("New" if cond < 3000 else "Used")
+    if len(base) + len(tail) > 80:
+        base = base[: 80 - len(tail)].rsplit(" ", 1)[0]
+    return base + tail
+
+
+def list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d):
+    """フィギュアを1品出す（bulk_list.build・list_one を使う）。返事：(sku, listingId, offerId, title)"""
+    from bulk_list import build, list_one
+    import cond_note
+    sku = next_sku()
+    title = make_title(g, cond)
+    for k in (g.get("line"), g.get("key_character")):   # 英語の名前に、シリーズとキャラクターが入っているか（同じ品の見分けに使った言葉）
+        if k and k.lower() not in title.lower():
+            raise RuntimeError("タイトルにシリーズかキャラクターが入らない（%s）" % k)
+    photos = [u for u in c.get("photos") or [] if str(u).startswith("https://")][:24]
+    try:
+        import photo_bright   # 11/22 11:13 オーナー「教科書に合わせて」：出品前に写真の明るさを補正
+        b = photo_bright.brighten_all(photos, eb, sku, (timetable("判定と出品") or {}).get("写真の補正") or {})
+        photos = b or photos
+    except Exception:
+        pass
+    try:
+        cn = cond_note.notes(cond_note.source_text(c), c.get("title", ""))
+    except Exception:
+        cn = {"notes": [], "func": "", "box": ""}
+    html = open(os.path.join(HERE, "desc_template.html"), encoding="utf-8").read()
+    brand = g.get("maker") or "Japan"
+    model = " ".join(x for x in (g.get("line"), g.get("number") and "#" + g["number"]) if x) or (g.get("line") or "Figure")
+    html = (html.replace("{{TITLE}}", esc(title)).replace("{{BRAND}}", esc(brand)).replace("{{MODEL}}", esc(model))
+            .replace("{{COND}}", "New" if cond < 3000 else "Used").replace("{{FUNC}}", "New item." if cond < 3000 else "Display item. Please check the photos.")
+            .replace("{{NOTES}}", esc("; ".join(cn["notes"])) if cn.get("notes") else "Please check the photos.")
+            .replace("{{INCLUDED}}", esc(cn["box"]) if cn.get("box") else "Only the items in the photos"))
+    p10 = load_json(os.path.join(ROOT, "data", "判定", "発送10日のポリシー.json"), {}).get("id") or "327189638011"
+    asp = [["Type", "Figure"], ["Brand", brand]]
+    for k, v in (("Franchise", g.get("series")), ("Character", g.get("character")), ("Model", model if g.get("number") else "")):
+        if v:
+            asp.append([k, v])
+    l, wd, h = sorted([float(x) for x in box.split("x")], reverse=True)
+    pl = {"sku": sku, "title": title, "description": html, "categoryId": CAT, "conditionId": cond, "aspects": asp, "imageUrls": photos,
+          "quantity": 1, "price": price, "ean": "",
+          "policies": {"fulfillment": p10, "payment": "318927569011", "returns": "318925133011"},
+          "pkg": {"weightG": w, "lengthCm": l, "widthCm": wd, "heightCm": h}}
+    if cond >= 3000:
+        pl["conditionDescription"] = ("Used. " + (" ".join(x.rstrip(".") + "." for x in cn.get("notes") or []) + " " if cn.get("notes") else "") +
+                                      (" Included: %s." % cn["box"] if cn.get("box") else "") + " Please judge from the photos.")[:1000]
+    pl["bestOffer"] = best_offer_terms({"為替": d["fx"], "手数料率": d["fee"], "関税率": d["duty"], "仕入値(円)": d["cost"], "出品時の海外送料(円)": ship,
+                                        "固定費(円)": 0, "国内送料(円)": d["dom"]}, settings(), price, fp=fp)
+    item, offer, why = build(pl, loc)
+    if not item:
+        raise RuntimeError(why)
+    lid, oid = list_one(eb, pl, item, offer)
+    return sku, lid, oid, title
+
+
 def main():
     s = settings()
     qs = {"floorYen": 1500, "floorRate": 0.05, "tol": 0.30, "high": 100, "overMax": 1.4}
@@ -96,6 +176,14 @@ def main():
     if not cands:
         print("候補なし"); return 0
     eb = Ebay()
+    live = bool(cfg.get("本番"))
+    loc = ""
+    if live:
+        from bulk_list import location_key
+        loc = location_key(eb, s)
+    live_keys = {m.group(1) for r in read_ledger() if r.get("状態") == "出品中" for m in [re.search(r"FIG:(\S+)\)?$", r.get("メモ") or "")] if m}
+    live_keys = {k.rstrip(")") for k in live_keys}
+    rows, listed = [], []
     res, model = [], ""
     for i in range(0, len(cands), BATCH):
         grp = cands[i:i + BATCH]
@@ -159,10 +247,40 @@ def main():
                             r.update(結論="見送り", 理由="利益の条件を満たさない")
                         else:
                             r.update(結論="GO")
+                            if live:
+                                tj = timetable("判定と出品") or {}
+                                cap, never = float(tj.get("今出す売値の上限_ドル", 0) or 0), float(tj.get("出さない売値の上限_ドル", 0) or 0)
+                                key = fig_key(g)
+                                if key in live_keys:
+                                    r.update(結論="見送り", 理由="同じフィギュアがもう出品中")
+                                elif never and price > never:
+                                    r.update(結論="見送り", 理由="売値が $%.0f を超える（出さない）" % never)
+                                elif cap and price > cap:
+                                    r.update(結論="GO（後回し）", 理由="高額（$%.0f 超え）は今は出さない" % cap)
+                                elif listing_limit_stopped() and (listing_limit_left() or 0) < price:
+                                    r.update(結論="GO（後回し）", 理由="今月の出品の上限の残りを超える")
+                                else:
+                                    try:
+                                        sku, lid, oid, title = list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d)
+                                        live_keys.add(key)
+                                        if listing_limit_left() is not None:
+                                            listing_limit_spend(price)
+                                        r.update(出品="eBay %s" % lid, SKU=sku)
+                                        from stock_watch import kind_of
+                                        rows.append({"SKU": sku, "eBayの出品ID": lid, "offerId": oid, "仕入元URL": c["url"], "仕入元の種類": kind_of(c["url"], s),
+                                                     "仕入値(円)": c["price"], "出品時の海外送料(円)": ship, "売値(ドル)": "%.2f" % price, "状態": "出品中",
+                                                     "出品日": now().strftime("%Y-%m-%d"), "タイトル": title, "eBayの状態ID": cond, "手数料率": d["fee"],
+                                                     "関税率": d["duty"], "固定費(円)": 0, "国内送料(円)": d["dom"], "為替": round(d["fx"], 2), "移した日時": "",
+                                                     "最後に値段を変えた日時": "", "メモ": "GitHubの判定と出品（フィギュア・%s）FIG:%s" % (how, key)})
+                                        listed.append((sku, lid, title, price))
+                                    except (EbayError, RuntimeError, KeyError) as e:
+                                        r.update(結論="エラー", 理由=(err_text(e) if isinstance(e, EbayError) else str(e))[:300])
             res.append(r)
-            if r["結論"] in ("見送り",):
+            if r["結論"] in ("見送り",) or r.get("出品"):
                 done[c["id"]] = {"t": time.time(), "結論": r["結論"]}
         time.sleep(1)
+    if rows:
+        save_ledger(rows, list(rows[0].keys()), "フィギュアの判定")
     old = load_json(OUTP, {}).get("結果", [])
     keep = {x["id"]: x for x in old}
     keep.update({x["id"]: dict(x, 時刻=jst()) for x in res})
@@ -170,9 +288,11 @@ def main():
     save_json(os.path.join(D, "判定済み.json"), {k: v for k, v in done.items() if time.time() - v["t"] < 14 * 86400})
     cnt = collections.Counter(x["結論"] for x in res)
     gos = [x for x in res if x["結論"] == "GO"]
-    msg = "【フィギュアの判定・ドライラン】%s 判定 %d品：%s" % (jst(), len(res), "・".join("%s %d" % kv for kv in cnt.most_common()))
+    msg = "【フィギュアの判定%s】%s 判定 %d品：%s" % ("・出品" if live else "・ドライラン", jst(), len(res), "・".join("%s %d" % kv for kv in cnt.most_common()))
     for x in gos[:10]:
         msg += "\n✓ %s｜仕入 %d円 → $%.2f（利益 %d円・競合 %d品）%s" % ((x["英語"].get("name_en") or x["商品名"])[:60], x["仕入値"], x["値段"], x["利益"], x["競合の数"], x["url"])
+    for sku, lid, title, price in listed:
+        msg += "\n🟢 出品 %s $%.2f %s https://www.ebay.com/itm/%s" % (sku, price, title, lid)
     notify(msg)
     print(msg)
     return 0

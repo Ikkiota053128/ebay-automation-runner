@@ -195,6 +195,7 @@ def main():
         write_run(NAME, False, 0, 1)
         return 0   # 鍵が入るまでは毎回赤くしない（知らせは1日1回）
     rows = [r for r in read_ledger() if is_target(r) and r.get("状態") == "出品中"]
+    rows = [r for r in rows if not str(r.get("SKU", "")).startswith("GFG-")]   # 12/14 フィギュア：型番で競合を探す値段の調整はしない（フィギュアは figure_judge が見る）
     if not rows:
         return preview(eb, cfg)
     me = cfg.get("店", {}).get("セラー名", "").lower()

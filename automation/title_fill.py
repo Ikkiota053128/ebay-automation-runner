@@ -157,6 +157,7 @@ def main():
                 names[x["SKU"]] = x["仕入元の商品名"]
     rows = read_ledger()
     _ONLY, _HAND = only_skus(), hand_fixed() | set(load_json(os.path.join(ROOT, "data", "判定", "タイトルを直した.json"), {}) or {})
+    _HAND |= {r["SKU"] for r in read_ledger() if str(r.get("SKU", "")).startswith("GFG-")}   # 12/14 フィギュア：型番でタイトルを足す直しはしない
     if _ONLY:
         rows = [r for r in rows if r.get("SKU") in _ONLY]
         live = True
