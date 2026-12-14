@@ -5,7 +5,11 @@ sys.path.insert(0, os.path.dirname(__file__))
 from common import ROOT, Ebay, now, read_ledger, save_json
 eb = Ebay()
 today = now().date()
-rows = [r for r in read_ledger() if r.get("出品日") and r["出品日"] >= (today - dt.timedelta(days=3)).isoformat() and r.get("offerId")]
+# 12/14 21:34 オーナー「明るさ補正してる？全ての出品　確認して！」：BC_ALL=1 で出品中の全部の品を見る
+if os.environ.get("BC_ALL"):
+    rows = [r for r in read_ledger() if r.get("状態") == "出品中" and r.get("offerId")]
+else:
+    rows = [r for r in read_ledger() if r.get("出品日") and r["出品日"] >= (today - dt.timedelta(days=3)).isoformat() and r.get("offerId")]
 out, c = [], collections.Counter()
 for r in rows:
     try:

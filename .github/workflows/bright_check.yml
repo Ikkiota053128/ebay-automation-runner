@@ -40,7 +40,7 @@ jobs:
         run: |
           mkdir -p data_repo/data/ログ
           rc=0
-          python3 automation/bright_check.py > "data_repo/data/ログ/bright_check.log" 2>&1 || rc=$?
+          BC_ALL=1 python3 automation/bright_check.py > "data_repo/data/ログ/bright_check.log" 2>&1 || rc=$?
           echo "終わり（コード $rc）。中身はデータ置き場の data/ログ/bright_check.log"
           exit $rc
       - name: 台帳と記録をデータ置き場に保存
