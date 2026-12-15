@@ -44,7 +44,7 @@ APPBAD = re.compile(r"スニーカー|シューズ|靴|ブーツ|サンダル|�
 
 def kind_bad(t):
     if KIND == "apparel":
-        return APPBAD.search(t)
+        return APPBAD.search(t) or re.search(r"時計|ウォッチ|watch", t, re.I)
     if KIND == "goods":
         return BIGG.search(t)
     if KIND == "game":

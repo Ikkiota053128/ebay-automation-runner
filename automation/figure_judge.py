@@ -245,7 +245,7 @@ def next_sku():
     d = load_json(p, {"n": 0})
     d["n"] = int(d["n"]) + 1
     save_json(p, d)
-    return ("GMN-%06d" if MANUAL else "GFG-%06d") % d["n"]
+    return ("GMN-%06d" if MANUAL else "GAP-%06d" if KIND == "apparel" else "GFG-%06d") % d["n"]
 
 
 def esc(x):
@@ -427,6 +427,8 @@ def main():
         for c in grp:
             g = ans.get(c["id"])
             r = {"id": c["id"], "url": c["url"], "仕入値": c["price"], "商品名": c["title"][:80], "英語": g or {}, "検索語": c.get("検索語") or ""}
+            if KIND == "apparel" and re.search(r"時計|ウォッチ|watch|クロック", c["title"] + " " + str((g or {}).get("name_en", "")), re.I):
+                r.update(結論="見送り", 理由="時計（12/15 08:34 カメラ・時計は出さない）"); res.append(r); continue
             if not g:
                 r.update(結論="あとで", 理由="Gemini の答えに無かった"); res.append(r); continue
             if g.get("official") is False or g.get("adult") or g.get("bundle"):
@@ -515,10 +517,13 @@ def main():
                             r.update(結論="見送り", 理由="%d番目の値段になる（最安か2番目だけ出す）" % (1 + sum(1 for x in comps if x[0] < price)))
                         else:
                             r.update(結論="GO")
-                            if live and not GOODS:   # グッズはドライランだけ（出品の道はオーナーが判定の一覧を見て OK してから足す）
+                            app_cap = int(tt.get("出品の上限_1回", 0) or 0) if KIND == "apparel" else 0
+                            if live and KIND == "apparel" and app_cap and len(listed) >= app_cap:
+                                r.update(結論="GO（後回し）", 理由="この回の出品の上限（%d品・カナリア）" % app_cap)
+                            elif live and (not GOODS or KIND == "apparel"):   # グッズ・ゲーム・トレカはドライランだけ。アパレルは 12/15 19:30 オーナー「はい」で出品の道を足した
                                 tj = timetable("判定と出品") or {}
                                 cap, never = float(tj.get("今出す売値の上限_ドル", 0) or 0), float(tj.get("出さない売値の上限_ドル", 0) or 0)
-                                key = fig_key(g)
+                                key = ("app:" + re.sub(r"\W", "", str(c["id"]))[-20:]) if KIND == "apparel" else fig_key(g)
                                 if key in live_keys:
                                     r.update(結論="見送り", 理由="同じフィギュアがもう出品中")
                                 elif never and price > never:
@@ -529,7 +534,13 @@ def main():
                                     r.update(結論="GO（後回し）", 理由="今月の出品の上限の残りを超える")
                                 else:
                                     try:
-                                        sku, lid, oid, title = list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d)
+                                        if KIND == "apparel":   # 服：カテゴリは同じ品の競合でいちばん多いカテゴリ、項目は Gemini がタイトルから読んだ値（手動の型番なしと同じ道）
+                                            g = dict(g, brand=g.get("maker") or "", aspects={k: v for k, v in {"Brand": g.get("maker"), "Size": g.get("size"), "Department": g.get("department"),
+                                                     "Type": g.get("item_type"), "Style": g.get("item_type")}.items() if v})
+                                            sku, lid, oid, title = list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, r.get("カテゴリ"))
+                                            cond = r.get("_cond", cond)
+                                        else:
+                                            sku, lid, oid, title = list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d)
                                         live_keys.add(key)
                                         if listing_limit_left() is not None:
                                             listing_limit_spend(price)
@@ -539,7 +550,7 @@ def main():
                                                      "仕入値(円)": c["price"], "出品時の海外送料(円)": ship, "売値(ドル)": "%.2f" % price, "状態": "出品中",
                                                      "出品日": now().strftime("%Y-%m-%d"), "タイトル": title, "eBayの状態ID": cond, "手数料率": d["fee"],
                                                      "関税率": d["duty"], "固定費(円)": 0, "国内送料(円)": d["dom"], "為替": round(d["fx"], 2), "移した日時": "",
-                                                     "最後に値段を変えた日時": "", "メモ": "GitHubの判定と出品（フィギュア・%s）FIG:%s" % (how, key)})
+                                                     "最後に値段を変えた日時": "", "メモ": "GitHubの判定と出品（%s・%s）FIG:%s" % (NAME, how, key)})
                                         listed.append((sku, lid, title, price))
                                     except (EbayError, RuntimeError, KeyError) as e:
                                         r.update(結論="エラー", 理由=(err_text(e) if isinstance(e, EbayError) else str(e))[:300])
