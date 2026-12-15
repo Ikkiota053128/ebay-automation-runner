@@ -408,7 +408,9 @@ def main():
     if live:
         from bulk_list import location_key
         loc = location_key(eb, s)
-    live_keys = {m.group(1) for r in read_ledger() if r.get("状態") == "出品中" for m in [re.search(r"FIG:(\S+)\)?$", r.get("メモ") or "")] if m}
+    # 12/16 08:34 オーナー「ここ間違ってないか確かめて」で見つけた AIのまちがい：同じフィギュアの見分けの印（FIG:…）に空白が入っていて、
+    # 最初の空白までしか読めず（例「ichiban」）、同じフィギュアを2品出していた。印の最後まで読む
+    live_keys = {m.group(1).strip() for r in read_ledger() if r.get("状態") == "出品中" for m in [re.search(r"FIG:(.+?)\)?\s*$", r.get("メモ") or "")] if m}
     live_keys = {k.rstrip(")") for k in live_keys}
     rows, listed = [], []
     res, model = [], ""
