@@ -143,9 +143,33 @@ def other_item(t, g):
     return False
 
 
+# 12/16 08:42 オーナー「最安値、似た商品はちゃんとチェックして！」：ゲームの別の版（限定版・特別版・バグ修正版・ベスト版・
+# 攻略本・サントラ・ケースだけなど）を同じ品として比べない（自分の品の名前に同じ言葉があるときだけ比べてよい）
+EDW = re.compile(r"limited|special|deluxe|collector|premium|bug ver|dominator|\bbest\b|greatest hits|the best|\bdemo\b|sample|soundtrack|\bost\b|"
+                 r"guide|strategy|artbook|art book|case only|manual only|box only|no game|\bdisc only\b|\bset\b|bundle|\blot\b", re.I)
+GAME_STOP = {"the", "of", "and", "for", "game", "games", "japan", "japanese", "import", "ntsc", "used", "new", "edition", "version", "ver",
+             "playstation", "nintendo", "sega", "sony", "software", "video", "with", "box", "manual", "cib", "complete"}
+
+
+def game_words(g):
+    """ゲーム：タイトルを見分ける言葉（名前の中の3文字以上の言葉。機種・よくある言葉は外す）"""
+    pk = (g.get("platform_key") or "").lower()
+    ws = re.findall(r"[a-z0-9]{3,}", (g.get("query") or g.get("name_en") or "").lower())
+    return [w for w in ws if w not in GAME_STOP and w != pk and not re.fullmatch(r"ps\d|psp|vita|sfc|nes|gba|gbc|3ds|nds", w)]
+
+
 def must_ok(t, g):
     if not MANUAL and other_item(t, g):
         return False
+    if KIND == "game":
+        own = " ".join(str(g.get(k) or "") for k in ("name_en", "query", "key_character")).lower()
+        if any(m.group(0).lower() not in own for m in EDW.finditer(t)):
+            return False
+        gw = game_words(g)
+        if len(gw) < 2 and len((g.get("key_character") or "")) < 4:
+            return False   # 「II」のような短い言葉だけでは同じソフトと決めない
+        if gw and sum(1 for w in gw if w in t.lower()) < max(1, min(len(gw), 3) - (1 if len(gw) >= 4 else 0)):
+            return False   # タイトルを見分ける言葉がそろわない品は別のソフト
     t = t.lower()
     if MANUAL:   # 手動の型番なし：Gemini が出した「同じ品なら必ずタイトルにある言葉」（1〜3語）が全部あれば同じ品
         ks = [k.lower() for k in (g.get("key_terms") or []) if str(k).strip()][:3]
@@ -597,6 +621,11 @@ def main():
             if x["結論"] in ("あとで", "エラー"):
                 continue
             e = st["語"].setdefault(w, {"判定": 0, "GO": 0, "出品": 0, "見送り": 0, "理由": {}, "最後": ""})
+            seen = e.setdefault("見た品", [])
+            if x["id"] in seen and not x.get("SKU"):
+                continue   # 同じ品を何回判定しても1回と数える（ドライランの GO は毎回判定し直すので、数が増えすぎていた）
+            if x["id"] not in seen:
+                seen.append(x["id"]); e["見た品"] = seen[-500:]
             e["判定"] += 1
             if str(x["結論"]).startswith("GO"):
                 e["GO"] += 1
