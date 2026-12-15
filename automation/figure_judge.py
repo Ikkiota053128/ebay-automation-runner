@@ -327,7 +327,15 @@ def list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, cat):
     if len(base) + len(tail) > 80:
         base = base[: 80 - len(tail)].rsplit(" ", 1)[0]
     title = base + tail
-    photos = [str(u).replace(";", "%3B") for u in c.get("photos") or [] if str(u).startswith("https://") and len(str(u).replace(";", "%3B")) <= 500][:24]   # eBay は写真のアドレスの「;」を受け付けない
+    photos = [str(u).replace("&amp;", "&").replace(";", "%3B") for u in c.get("photos") or [] if str(u).startswith("https://")]   # eBay は写真のアドレスの「;」を受け付けない
+    m0 = re.search(r"/users/([0-9a-f]+)/i-img\d+x\d+-(\d{13})", photos[0]) if photos else None
+    if m0:   # Yahoo!フリマ・ヤフオク：ページの中のほかの品の写真を使わない（同じ出品者・同じ出品の時刻の写真だけ）
+        photos = [u for u in photos if "/users/%s/" % m0.group(1) in u and "-%s" % m0.group(2) in u and "auc-pctr" not in u]
+    keep, tot = [], 0
+    for u in photos:   # 1本500文字まで・合わせて3,900文字まで（eBay の決まり）
+        if len(u) <= 500 and tot + len(u) <= 3900 and len(keep) < 24:
+            keep.append(u); tot += len(u)
+    photos = keep
     if len(photos) < 1:
         raise RuntimeError("写真が無い")
     try:
