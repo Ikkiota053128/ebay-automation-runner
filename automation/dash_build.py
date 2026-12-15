@@ -206,6 +206,11 @@ def main():
     except Exception as e:
         print("編集の材料が作れない", str(e)[:200])
         ed = {"品": {}, "カテゴリ": {}}
+    # 12/15 10:18 オーナー「出品中の写真も1つ出して！どの商品出したかわかりやすいように」：在庫の品ごとに eBay の1枚目の写真
+    for it in b.get("品", []):
+        im = ((ed.get("品", {}).get(it.get("sku")) or {}).get("img") or [None])[0]
+        if im:
+            it["im"] = re.sub(r"s-l\d+\.(jpg|webp|png)", r"s-l225.\1", im)
     data = json.dumps(b, ensure_ascii=False).encode()
     edata = json.dumps(ed, ensure_ascii=False).encode()
     tpl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dash_template.html"), encoding="utf-8").read()
