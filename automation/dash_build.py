@@ -108,6 +108,15 @@ def du_yen(p, r, cfg):
         return None
 
 
+def pr_rate(p, py, r, cfg):
+    """利益率（%）＝見込み利益 ÷（売値×為替）。12/15 10:13 オーナー「利益率も書いて」"""
+    try:
+        from common import cur_fx
+        return round(py / (p * cur_fx(cfg, r)) * 100, 1) if p and py is not None else None
+    except Exception:
+        return None
+
+
 def build():
     cfg = settings()
     led = read_ledger()
@@ -133,7 +142,7 @@ def build():
                       "chk": (r.get("最後に仕入元を確認した日時") or "")[:16], "age": age_min(r.get("最後に仕入元を確認した日時")),
                       "d": (r.get("出品日") or "")[:10], "w": w.get(lid, 0), "v": v.get(lid),
                       # 12/15 10:12 オーナー「出品した商品関税見積り、送料見積のらんつくって！」
-                      "sh": num(r.get("出品時の海外送料(円)")), "du": du_yen(p, r, cfg)})
+                      "sh": num(r.get("出品時の海外送料(円)")), "du": du_yen(p, r, cfg), "pr": pr_rate(p, py, r, cfg)})
     act = [i for i in items if i["st"] == "出品中"]
     by_src = {}
     for i in items:
