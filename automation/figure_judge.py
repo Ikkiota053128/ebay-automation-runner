@@ -128,7 +128,24 @@ def ask(batch):
     return out, model
 
 
+# 12/16 08:34 オーナー「ここ間違ってないか確かめて」→「見分けを厳しくする」：似た別物（セット・まとめ・別のキャラクターとの組・ミニ版・
+# 別のスケール・カード・キーホルダーなど）を同じ品として比べない。自分の品の名前に同じ言葉があるときだけ比べてよい
+OTHERW = re.compile(r"\bset\b|\blot\b|bundle|complete|\bx\s?\d\b|\d\s?(?:pcs|pieces|figures|types)\b|gashapon|capsule|keychain|key chain|acrylic|"
+                    r"\bmini\b|hand scale|nine scale|chibi|\bcard\b|poster|sticker|badge|\bsnow\b|&|\band\b|\bwith\b.*\bfigure\b.*\bfigure\b", re.I)
+
+
+def other_item(t, g):
+    own = " ".join(str(g.get(k) or "") for k in ("name_en", "query", "item_type", "type_key", "key_character", "series", "line", "prize")).lower()
+    for m in OTHERW.finditer(t.lower()):
+        w = m.group(0).strip()
+        if w and w not in own:
+            return True
+    return False
+
+
 def must_ok(t, g):
+    if not MANUAL and other_item(t, g):
+        return False
     t = t.lower()
     if MANUAL:   # 手動の型番なし：Gemini が出した「同じ品なら必ずタイトルにある言葉」（1〜3語）が全部あれば同じ品
         ks = [k.lower() for k in (g.get("key_terms") or []) if str(k).strip()][:3]
