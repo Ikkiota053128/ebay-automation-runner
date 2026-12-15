@@ -142,7 +142,7 @@ def build():
                       "chk": (r.get("最後に仕入元を確認した日時") or "")[:16], "age": age_min(r.get("最後に仕入元を確認した日時")),
                       "d": (r.get("出品日") or "")[:10], "w": w.get(lid, 0), "v": v.get(lid),
                       # 12/15 10:12 オーナー「出品した商品関税見積り、送料見積のらんつくって！」
-                      "sh": num(r.get("出品時の海外送料(円)")), "du": du_yen(p, r, cfg), "pr": pr_rate(p, py, r, cfg)})
+                      "sh": num(r.get("出品時の海外送料(円)")), "du": du_yen(p, r, cfg), "dr": num(r.get("関税率")), "pr": pr_rate(p, py, r, cfg)})
     act = [i for i in items if i["st"] == "出品中"]
     by_src = {}
     for i in items:
