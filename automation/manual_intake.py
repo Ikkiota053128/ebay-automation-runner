@@ -116,8 +116,11 @@ def read_page(pg, url):
         maker, model = h["maker"], h["model"]
     else:
         g = fs.guess_model(t2)
-        if not g:
-            return None, "メーカー名と型番が読めない（商品名：%s）" % name[:60]
+        if not g:   # 12/15 09:02 オーナー「はい」：型番が無い品は、Gemini で英語の名前にして同じ品と比べる道（手動の型番なし）へ
+            if len(ph) < 1:
+                return None, "写真が読めない"
+            return {"id": "手:" + url, "url": url, "title": name, "price": price, "photos": ph[:24], "説明": desc, "src": src,
+                    "t": time.time(), "手動": True, "型番なし": True}, ""
         maker, model = g
     return {"id": "手:" + url, "url": url, "title": name, "price": price, "photos": ph[:24], "説明": desc, "メーカー": maker, "型番": model,
             "src": src, "cap": 0, "ratio": 1.0, "t": time.time(), "手動": True}, ""
@@ -136,6 +139,8 @@ if __name__ == "__main__":
     MS = fs.compile_models(raw)
     fs.MAKERS |= {str(x.get("maker", "")).upper() for x in raw if x.get("maker")} | set(KANA.values())
     q = {c["id"]: c for c in load_json(Q_P, [])}
+    NQ_P = os.path.join(ROOT, "data", "手動", "型番なし", "候補.json")
+    nq = {c["id"]: c for c in load_json(NQ_P, [])}
     res = load_json(R_P, [])
     ok, ng = [], []
     from playwright.sync_api import sync_playwright
@@ -153,7 +158,10 @@ if __name__ == "__main__":
                     c, why = read_page(pg, u)
                 except Exception as e:
                     c, why = None, "ページを開けない：%s" % type(e).__name__
-            if c:
+            if c and c.get("型番なし"):
+                nq[c["id"]] = c
+                ok.append("・%s ¥%s（%s・型番なし → 英語の名前で判定）" % (c["title"][:40], format(c["price"], ","), c["src"]))
+            elif c:
                 q[c["id"]] = c
                 ok.append("・%s %s ¥%s（%s）" % (c["メーカー"], c["型番"], format(c["price"], ","), c["src"]))
             else:
@@ -162,6 +170,8 @@ if __name__ == "__main__":
                         "型番": c["型番"] if c else "", "時刻": jst()})
         b.close()
     save_json(Q_P, sorted(q.values(), key=lambda c: -c["t"]))
+    os.makedirs(os.path.dirname(NQ_P), exist_ok=True)
+    save_json(NQ_P, sorted(nq.values(), key=lambda c: -c["t"])[:300])
     save_json(R_P, res[-500:])
     save_json(IN_P, [])
     msg = "【手動の出品】受け付けた %d品 → 候補にした %d品・できなかった %d品" % (len(inbox), len(ok), len(ng))
@@ -171,4 +181,5 @@ if __name__ == "__main__":
         msg += "\nできなかった：\n" + "\n".join(ng[:20])
     print(msg)
     notify(msg)
-    print("新しい候補", len(ok))
+    print("新しい候補", sum(1 for x in ok if "型番なし" not in x))
+    print("型番なしの候補", sum(1 for x in ok if "型番なし" in x))

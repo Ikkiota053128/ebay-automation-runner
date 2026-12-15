@@ -72,3 +72,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           grep -q "^新しい候補 [1-9]" data_repo/data/ログ/manual_intake.log 2>/dev/null && gh api -X POST "repos/${{ github.repository }}/actions/workflows/judge_list.yml/dispatches" -f ref=main && echo "判定と出品を動かした" || echo "動かさない"
+          grep -q "^型番なしの候補 [1-9]" data_repo/data/ログ/manual_intake.log 2>/dev/null && gh api -X POST "repos/${{ github.repository }}/actions/workflows/manual_judge.yml/dispatches" -f ref=main && echo "型番なしの判定を動かした" || echo "型番なしは無い"

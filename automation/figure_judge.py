@@ -5,7 +5,7 @@
 2. eBay で検索し、シリーズ・キャラクター・賞・番号が全部タイトルに入っている競合だけを「同じ品」にする（2品未満なら出さない）。
 3. 値段は今の決まりと同じ（judge.quote：最安−$1、届かなければ2番目の＋10%以内で利益の下限の値段・利益5%・1,500円）。
 今はドライラン（data/フィギュア/判定.json の 本番 false）：出品せず、判定の一覧を data/判定/フィギュアの判定.json に書いて Discord に知らせる。"""
-import collections, json, os, re, sys, time
+import collections, json, math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger, save_ledger, now,
                     best_offer_terms, listing_limit_left, listing_limit_spend, listing_limit_stopped)
@@ -16,8 +16,10 @@ from ai_fill import gemini
 # 12/14 21:48 オーナー「小さくて軽いアニメ系も自動リサーチして」：KIND=goods でアニメの小さいグッズを判定する（はじめはドライランだけ）
 KIND = os.environ.get("KIND") or "figure"
 GOODS = KIND != "figure"   # グッズ・ゲーム・トレカは、出品の道を作るまでドライランだけ（12/15 06:51 オーナー「これらも全てリサーチに入れて」）
-NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ", "apparel": "アパレル"}.get(KIND, "フィギュア")
-D = os.path.join(ROOT, "data", NAME)
+NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ", "apparel": "アパレル", "manual": "手動の型番なし"}.get(KIND, "フィギュア")
+# 12/15 09:02 オーナー「はい」：手動で送った品のうち型番が読めない品（CD・本・服・グッズなど）は、Gemini で英語の名前にして同じ品と比べて出す
+MANUAL = KIND == "manual"
+D = os.path.join(ROOT, "data", "手動", "型番なし") if MANUAL else os.path.join(ROOT, "data", NAME)
 tt = timetable(NAME + "の判定") or {}
 cfg = load_json(os.path.join(D, "判定.json"), {"本番": False})
 OUTP = os.path.join(ROOT, "data", "判定", NAME + "の判定.json")
@@ -84,6 +86,21 @@ Rules:
 - Use only what the title says.
 Items:
 """
+elif MANUAL:
+    BAD_EN = re.compile(r"bootleg|knock ?off|replica|fake|counterfeit|unofficial|proxy|nsfw|18\+|r18", re.I)
+    PROMPT = """You convert Japanese marketplace listing titles (any kind of item: music CDs, records, books, clothing, toys, goods, electronics...) into eBay US search keys.
+For each item (### <id>), answer ONE line of JSON only, in the same order, like:
+### <id>
+{"official": true, "adult": false, "bundle": false, "maker": "Epic Records Japan", "brand": "Epic Records", "item_type": "Music CD", "size_class": "small", "key_terms": ["Utada", "First Love"], "query": "Hikaru Utada First Love CD Japan obi", "name_en": "Hikaru Utada First Love CD Album with Obi Japan", "aspects": {"Artist": "Hikaru Utada", "Release Title": "First Love", "Format": "CD", "Genre": "Pop", "Release Year": "1999"}}
+Rules:
+- "key_terms": 1 to 3 short English words/codes that EVERY eBay listing of this exact item would have in its title (artist/brand surname, title words, catalog or model number). Most distinctive first.
+- "query": the eBay search for this exact item. "name_en": an English eBay title (no condition words, no "From Japan").
+- "item_type": what it is in English. "size_class": small (CD, DVD, book, card, small goods), medium (clothing, toy, small electronics), large (big or heavy items).
+- "brand": the brand/label/publisher as eBay writes it, or "" if none. "aspects": eBay item specifics you are sure of from the title only (Artist, Release Title, Format, Author, Book Title, Language, Department, Size, Character, Franchise, Color, Type, ...).
+- "official": false for bootleg / fake / unofficial copies. "adult": true for adult items. "bundle": true for sets/lots of different items.
+- Use only what the title says; never guess.
+Items:
+"""
 elif GOODS:
     BAD_EN = re.compile(r"custom|bootleg|knock ?off|replica|fan ?made|unofficial|lot\b|lot of|set of|bundle|complete set|box only|empty|"
                         r"broken|damaged|junk|for parts|figure|figurine|statue|nendoroid|figma|card\b|poster|t-?shirt|book\b|manga\b|dvd|blu-?ray|"
@@ -113,6 +130,9 @@ def ask(batch):
 
 def must_ok(t, g):
     t = t.lower()
+    if MANUAL:   # 手動の型番なし：Gemini が出した「同じ品なら必ずタイトルにある言葉」（1〜3語）が全部あれば同じ品
+        ks = [k.lower() for k in (g.get("key_terms") or []) if str(k).strip()][:3]
+        return bool(ks) and all(k in t for k in ks)
     if KIND == "apparel":   # アパレル：ブランドと服の種類（＋デザインの言葉があればそれも）がタイトルにあれば同じ品
         bk, tk, kc = (g.get("brand_key") or "").lower(), (g.get("type_key") or "").lower(), (g.get("key_character") or "").lower()
         if not bk or not tk or bk not in t or tk not in t:
@@ -165,6 +185,13 @@ def must_ok(t, g):
 
 def size_of(c, g):
     t = (c["title"] or "") + " " + (g.get("line") or "")
+    if MANUAL:   # 手動の型番なし：大きさの区分で箱と重さ（付属品は judge.acc_pack で足す・23章）
+        w, box = {"small": (400, "22x16x5"), "large": (2500, "45x35x25")}.get((g.get("size_class") or "").lower(), (1000, "30x25x12"))
+        try:
+            w, box, _ = judge.acc_pack(w, box, c.get("title", "") + " " + (c.get("説明") or "")[:1500])
+        except Exception:
+            pass
+        return w, box
     if KIND == "apparel":   # アパレル：服の種類で箱と重さ
         ty = (g.get("type_key") or "").lower()
         if re.search(r"jacket|coat|parka", ty):
@@ -198,7 +225,7 @@ def next_sku():
     d = load_json(p, {"n": 0})
     d["n"] = int(d["n"]) + 1
     save_json(p, d)
-    return "GFG-%06d" % d["n"]
+    return ("GMN-%06d" if MANUAL else "GFG-%06d") % d["n"]
 
 
 def esc(x):
@@ -264,6 +291,78 @@ def list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d):
     return sku, lid, oid, title
 
 
+def list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, cat):
+    """手動の型番なしの品を1品出す。カテゴリ：同じ品の競合でいちばん多いカテゴリ（無ければ eBay のカテゴリの提案）。
+    必ず入れる項目は Gemini の値（タイトルから読めた値）→ 無ければ Does not apply（13 12/13 09:46：必ず要る欄だけ）。"""
+    from bulk_list import build, list_one
+    from judge_list_rules import allowed_conds, fit_cond
+    import cond_note, urllib.parse
+    if not cat:
+        _, sg = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q=" + urllib.parse.quote(g.get("query") or g.get("name_en") or ""))
+        cat = str(((sg.get("categorySuggestions") or [{}])[0].get("category") or {}).get("categoryId") or "")
+    if not cat:
+        raise RuntimeError("カテゴリが決められない")
+    cond = fit_cond(cond, allowed_conds(eb, cat))
+    r["_cond"] = cond
+    _, meta = eb.call("GET", "/commerce/taxonomy/v1/category_tree/0/get_item_aspects_for_category?category_id=" + cat)
+    have = {str(k).lower(): str(v) for k, v in (g.get("aspects") or {}).items() if str(v).strip()}
+    brand = g.get("brand") or g.get("maker") or ""
+    asp = []
+    for a in meta.get("aspects") or []:
+        n = a.get("localizedAspectName", "")
+        con = a.get("aspectConstraint") or {}
+        vals = [v.get("localizedValue") for v in a.get("aspectValues") or []]
+        v = have.get(n.lower()) or (brand if n.lower() == "brand" else "")
+        if v and con.get("aspectMode") == "SELECTION_ONLY" and vals and v not in vals:
+            v = next((x for x in vals if x.lower() == v.lower()), "")
+        if not v and con.get("aspectRequired"):
+            v = "Unbranded" if n.lower() == "brand" and ("Unbranded" in vals or not vals) else ("Does not apply" if ("Does not apply" in vals or con.get("aspectMode") != "SELECTION_ONLY") else "")
+            if not v:
+                raise RuntimeError("必ず入れる項目「%s」が分からない" % n)
+        if v:
+            asp.append([n, v])
+    sku = next_sku()
+    tail = " %s From Japan" % ("New" if cond < 3000 else "Used")
+    base = re.sub(r"\s+", " ", (g.get("name_en") or "")).strip()
+    if len(base) + len(tail) > 80:
+        base = base[: 80 - len(tail)].rsplit(" ", 1)[0]
+    title = base + tail
+    photos = [u for u in c.get("photos") or [] if str(u).startswith("https://")][:24]
+    if len(photos) < 1:
+        raise RuntimeError("写真が無い")
+    try:
+        import photo_bright
+        b = photo_bright.brighten_all(photos, eb, sku, (timetable("判定と出品") or {}).get("写真の補正") or {})
+        photos = b or photos
+    except Exception:
+        pass
+    try:
+        cn = cond_note.notes(cond_note.source_text(c), c.get("title", ""))
+    except Exception:
+        cn = {"notes": [], "func": "", "box": ""}
+    html = open(os.path.join(HERE, "desc_template.html"), encoding="utf-8").read()
+    html = (html.replace("{{TITLE}}", esc(title)).replace("{{BRAND}}", esc(brand or "-")).replace("{{MODEL}}", esc(g.get("item_type") or "-"))
+            .replace("{{COND}}", "New" if cond < 3000 else "Used").replace("{{FUNC}}", "New item." if cond < 3000 else "Please check the photos.")
+            .replace("{{NOTES}}", esc("; ".join(cn["notes"])) if cn.get("notes") else "Please check the photos.")
+            .replace("{{INCLUDED}}", esc(cn["box"]) if cn.get("box") else "Only the items in the photos"))
+    p10 = load_json(os.path.join(ROOT, "data", "判定", "発送10日のポリシー.json"), {}).get("id") or "327189638011"
+    l, wd, h = sorted([float(x) for x in box.split("x")], reverse=True)
+    pl = {"sku": sku, "title": title, "description": html, "categoryId": cat, "conditionId": cond, "aspects": asp, "imageUrls": photos,
+          "quantity": 1, "price": price, "ean": "",
+          "policies": {"fulfillment": p10, "payment": "318927569011", "returns": "318925133011"},
+          "pkg": {"weightG": w, "lengthCm": l, "widthCm": wd, "heightCm": h}}
+    if cond >= 3000:
+        pl["conditionDescription"] = ("Used. " + (" ".join(x.rstrip(".") + "." for x in cn.get("notes") or []) + " " if cn.get("notes") else "") +
+                                      (" Included: %s." % cn["box"] if cn.get("box") else "") + " Please judge from the photos.")[:1000]
+    pl["bestOffer"] = best_offer_terms({"為替": d["fx"], "手数料率": d["fee"], "関税率": d["duty"], "仕入値(円)": d["cost"], "出品時の海外送料(円)": ship,
+                                        "固定費(円)": 0, "国内送料(円)": d["dom"]}, settings(), price, fp=fp)
+    item, offer, why = build(pl, loc)
+    if not item:
+        raise RuntimeError(why)
+    lid, oid = list_one(eb, pl, item, offer)
+    return sku, lid, oid, title
+
+
 def main():
     s = settings()
     qs = {"floorYen": 1500, "floorRate": 0.05, "tol": 0.30, "high": 100, "overMax": 1.4}
@@ -304,7 +403,9 @@ def main():
                 r.update(結論="あとで", 理由="Gemini の答えに無かった"); res.append(r); continue
             if g.get("official") is False or g.get("adult") or g.get("bundle"):
                 r.update(結論="見送り", 理由="非公式・成人向け・まとめ売りの疑い（Gemini）")
-            elif not (g.get("query") and (g.get("key_character") or KIND == "apparel") and ({"card": g.get("number"), "game": g.get("platform_key"), "apparel": g.get("brand_key")}.get(KIND, g.get("type_key")) if GOODS else (g.get("line") or g.get("number")))):
+            elif MANUAL and not (g.get("query") and g.get("key_terms")):
+                r.update(結論="見送り", 理由="英語の名前が作れない（同じ品と比べられない）")
+            elif not MANUAL and not (g.get("query") and (g.get("key_character") or KIND == "apparel") and ({"card": g.get("number"), "game": g.get("platform_key"), "apparel": g.get("brand_key")}.get(KIND, g.get("type_key")) if GOODS else (g.get("line") or g.get("number")))):
                 r.update(結論="見送り", 理由="シリーズかキャラクターが読めない（同じ品と比べられない）")
             else:
                 cond = judge.cond_of(c["title"]) or 3000
@@ -335,7 +436,37 @@ def main():
                 d = {"cost": c["price"], "dom": c.get("dom", 0), "ship": ship or 0, "fee": 0.1742, "duty": 0.15, "fixed": 0, "fx": cur_fx()}
                 r.update(状態="新品" if cond < 3000 else "中古", 競合の数=len(comps), 競合=comps[:5],
                          カテゴリ=collections.Counter(cats).most_common(1)[0][0] if cats else "", 送料=ship)
-                if len(comps) < int(tt.get("同じ品の競合の最低件数", 2)):
+                if MANUAL:   # 手動の品は見送りにしない：競合が無ければコストプラス、届かなければ利益の下限の値段（12/12 09:28・12/15 08:57）
+                    cp_cfg = (s.get("値付けの式_第5章") or {})
+                    if comps:
+                        price, how, fp = judge.quote([x[0] for x in comps], d, qs)
+                        if price is None and fp:
+                            price, how = math.ceil(fp * 100 - 1e-6) / 100, "手動：利益の下限の値段（%s）" % how
+                    else:
+                        price, how, fp = judge.cost_plus(d, qs, cp_cfg)
+                        how = "手動：競合なし・コストプラス（%s）" % how
+                    r.update(値段=price, 値段の決め方=how, フロア=fp)
+                    if not ship:
+                        r.update(結論="見送り", 理由="送料が出せない大きさ")
+                    elif price is None:
+                        r.update(結論="見送り", 理由=how)
+                    else:
+                        py, pr = judge.profit(price, d)
+                        r.update(利益=py, 利益率=round(pr, 4), 結論="GO")
+                        if live:
+                            try:
+                                sku, lid, oid, title = list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, r.get("カテゴリ"))
+                                r.update(出品="eBay %s" % lid, SKU=sku)
+                                from stock_watch import kind_of
+                                rows.append({"SKU": sku, "eBayの出品ID": lid, "offerId": oid, "仕入元URL": c["url"], "仕入元の種類": kind_of(c["url"], s),
+                                             "仕入値(円)": c["price"], "出品時の海外送料(円)": ship, "売値(ドル)": "%.2f" % price, "状態": "出品中",
+                                             "出品日": now().strftime("%Y-%m-%d"), "タイトル": title, "eBayの状態ID": r.get("_cond", cond), "手数料率": d["fee"],
+                                             "関税率": d["duty"], "固定費(円)": 0, "国内送料(円)": d["dom"], "為替": round(d["fx"], 2), "移した日時": "",
+                                             "最後に値段を変えた日時": "", "メモ": "GitHubの判定と出品（手動・型番なし・%s）" % how})
+                                listed.append((sku, lid, title, price))
+                            except (EbayError, RuntimeError, KeyError) as e:
+                                r.update(結論="エラー", 理由=(err_text(e) if isinstance(e, EbayError) else str(e))[:300])
+                elif len(comps) < int(tt.get("同じ品の競合の最低件数", 2)):
                     r.update(結論="見送り", 理由="同じ品の競合が%d品（%d品未満は相場が分からない）" % (len(comps), int(tt.get("同じ品の競合の最低件数", 2))))
                 elif not ship:
                     r.update(結論="見送り", 理由="送料が出せない大きさ")
@@ -385,7 +516,7 @@ def main():
                                     except (EbayError, RuntimeError, KeyError) as e:
                                         r.update(結論="エラー", 理由=(err_text(e) if isinstance(e, EbayError) else str(e))[:300])
             res.append(r)
-            if r["結論"] in ("見送り",) or r.get("出品"):
+            if r["結論"] in ("見送り",) or r.get("出品") or (MANUAL and r["結論"] == "エラー"):
                 done[c["id"]] = {"t": time.time(), "結論": r["結論"]}
         time.sleep(1)
     if rows:
