@@ -426,7 +426,7 @@ def main():
             break
         for c in grp:
             g = ans.get(c["id"])
-            r = {"id": c["id"], "url": c["url"], "仕入値": c["price"], "商品名": c["title"][:80], "英語": g or {}}
+            r = {"id": c["id"], "url": c["url"], "仕入値": c["price"], "商品名": c["title"][:80], "英語": g or {}, "検索語": c.get("検索語") or ""}
             if not g:
                 r.update(結論="あとで", 理由="Gemini の答えに無かった"); res.append(r); continue
             if g.get("official") is False or g.get("adult") or g.get("bundle"):
@@ -554,6 +554,29 @@ def main():
     keep.update({x["id"]: dict(x, 時刻=jst()) for x in res})
     save_json(OUTP, {"時刻": jst(), "本番": bool(cfg.get("本番")), "モデル": model, "結果": list(keep.values())[-500:]})
     save_json(os.path.join(D, "判定済み.json"), {k: v for k, v in done.items() if time.time() - v["t"] < 14 * 86400})
+    # 12/15 19:20 オーナー「はい」：検索語ごとの成績（判定・GO・出品・見送りの理由）。1週間ごとに入れかえるのに使う。
+    try:
+        sp = os.path.join(D, "検索語の成績.json")
+        st = load_json(sp, {"始めた": jst(), "語": {}})
+        for x in res:
+            w = x.get("検索語") or "（不明）"
+            if x["結論"] in ("あとで", "エラー"):
+                continue
+            e = st["語"].setdefault(w, {"判定": 0, "GO": 0, "出品": 0, "見送り": 0, "理由": {}, "最後": ""})
+            e["判定"] += 1
+            if str(x["結論"]).startswith("GO"):
+                e["GO"] += 1
+                if x.get("SKU"):
+                    e["出品"] += 1
+            else:
+                e["見送り"] += 1
+                k = re.sub(r"[0-9$.,]+", "#", str(x.get("理由") or ""))[:30]
+                e["理由"][k] = e["理由"].get(k, 0) + 1
+            e["最後"] = jst()
+        st["時刻"] = jst()
+        save_json(sp, st)
+    except Exception as ex:
+        print("検索語の成績を書けなかった：", ex)
     cnt = collections.Counter(x["結論"] for x in res)
     gos = [x for x in res if x["結論"] == "GO"]
     msg = "【" + NAME + "の判定%s】%s 判定 %d品：%s" % ("・出品" if live else "・ドライラン", jst(), len(res), "・".join("%s %d" % kv for kv in cnt.most_common()))
