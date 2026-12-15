@@ -60,12 +60,12 @@ def save_specs(eb, sku, title, asp):
     return chk, dropped
 
 
-def fix_ship(eb, sku, ship):
+def fix_ship(eb, sku, ship, duty=None):
     """台帳の海外送料を直し、利益の下限の値段（フロア）を出し直して値段を直す。
     前の値段が前のフロアの近く（$0.50以内）なら新しいフロアへ（下げも上げも）。そうでなければ今の値段のまま（新しいフロアより安ければフロアへ上げる）。
     オファーの値段と値下げ交渉を直し → GetItem で出品の値段を確かめ → 台帳を合わせる。"""
     import re
-    if not (100 <= ship <= 100000):
+    if ship is not None and not (100 <= ship <= 100000):
         raise RuntimeError("送料の数がおかしい（%s）" % ship)
     cfg = settings()
     rows = read_ledger()
@@ -75,7 +75,12 @@ def fix_ship(eb, sku, ship):
     old_ship = num(r.get("出品時の海外送料(円)")) or 0
     old_fp = floor_price(r, cfg)
     old_p = num(r.get("売値(ドル)")) or 0
+    old_duty = r.get("関税率")
+    if ship is None:
+        ship = int(old_ship)
     r["出品時の海外送料(円)"] = str(ship)
+    if duty is not None:   # 12/15 10:21 オーナー「漫画とゲームソフトは関税かからない！ゼロ」
+        r["関税率"] = str(duty)
     fp = floor_price(r, cfg)
     if fp is None:
         raise RuntimeError("フロアが出せない（台帳の値が足りない）")
@@ -96,9 +101,10 @@ def fix_ship(eb, sku, ship):
         raise RuntimeError("出品の値段が $%s のまま（$%.2f にならなかった）" % (live, price))
     r["売値(ドル)"] = "%.2f" % price
     r["最後に値段を変えた日時"] = jst()
-    r["メモ"] = ((r.get("メモ") or "") + " 送料を手で直した %s %d円→%d円" % (jst()[5:16], old_ship, ship)).strip()
-    save_ledger(rows, ["出品時の海外送料(円)", "売値(ドル)", "最後に値段を変えた日時", "メモ"], "送料の直し")
-    return "✓ %s：送料 %s円 → %s円・値段 $%.2f → $%.2f（フロア $%.2f）" % (sku, format(int(old_ship), ","), format(ship, ","), old_p, price, fp)
+    what = "関税率 %s→%s" % (old_duty, duty) if duty is not None else "送料 %s円→%s円" % (format(int(old_ship), ","), format(ship, ","))
+    r["メモ"] = ((r.get("メモ") or "") + " %sを手で直した %s" % (what, jst()[5:16])).strip()
+    save_ledger(rows, ["出品時の海外送料(円)", "関税率", "売値(ドル)", "最後に値段を変えた日時", "メモ"], "送料・関税の直し")
+    return "✓ %s：%s・値段 $%.2f → $%.2f（フロア $%.2f）" % (sku, what, old_p, price, fp)
 
 
 def main():
@@ -122,6 +128,14 @@ def main():
             continue
         if sku not in known:
             msgs.append("✗ %s：台帳に無い SKU" % sku)
+            done.append(job)
+            continue
+        if job.get("種類") == "関税の直し":   # 12/15 10:21 オーナー「漫画とゲームソフトは関税かからない！ゼロ」
+            try:
+                msgs.append(fix_ship(eb, sku, None, float(job.get("関税率") or 0)))
+            except (EbayError, RuntimeError, ValueError) as e:
+                errs += 1
+                msgs.append("✗ %s：関税の直し %s" % (sku, (err_text(e) if isinstance(e, EbayError) else str(e))[:300]))
             done.append(job)
             continue
         if job.get("種類") == "送料の直し":   # 12/15 10:12 オーナー「私が編集して直すから、編集後再度金額変えて、反映させて」

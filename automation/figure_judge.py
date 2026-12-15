@@ -216,6 +216,20 @@ CAT = "261055"   # Figures & Statues（必ず入れる項目は Type。12/14 18:
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+# 12/15 10:21 オーナー「漫画とゲームソフトは関税かからない！ゼロ」：ゲームソフト・漫画（コミック・漫画雑誌・本）は関税0（本体・周辺機器・おもちゃは今までどおり）
+DUTY_FREE = re.compile(r"\b(video ?game|game cartridge|game software|game\b)|manga|comic|magazine|\bbook\b", re.I)
+DUTY_NOT = re.compile(r"console|controller|accessor|attachment|adapter|headset|camera|tamagotchi|pendulum|digivice|figure|toy|watch|handheld system", re.I)
+
+
+def duty_free(g):
+    if KIND == "game":
+        return (g.get("item_type") or "").lower() == "game"
+    if MANUAL:
+        t = "%s %s" % (g.get("item_type") or "", g.get("name_en") or "")
+        return bool(DUTY_FREE.search(t)) and not DUTY_NOT.search(g.get("item_type") or "")
+    return False
+
+
 def fig_key(g):
     return "|".join(x.lower() for x in (g.get("line", ""), g.get("number", ""), g.get("series", ""), g.get("key_character", ""), g.get("prize", "")))
 
@@ -441,7 +455,7 @@ def main():
                 comps.sort()
                 w, box = size_of(c, g)
                 ship = judge.ship_fedex(w, box, st_tbl)
-                d = {"cost": c["price"], "dom": c.get("dom", 0), "ship": ship or 0, "fee": 0.1742, "duty": 0.15, "fixed": 0, "fx": cur_fx()}
+                d = {"cost": c["price"], "dom": c.get("dom", 0), "ship": ship or 0, "fee": 0.1742, "duty": 0.0 if duty_free(g) else 0.15, "fixed": 0, "fx": cur_fx()}
                 r.update(状態="新品" if cond < 3000 else "中古", 競合の数=len(comps), 競合=comps[:5],
                          カテゴリ=collections.Counter(cats).most_common(1)[0][0] if cats else "", 送料=ship)
                 if MANUAL:   # 手動の品は見送りにしない：競合が無ければコストプラス、届かなければ利益の下限の値段（12/12 09:28・12/15 08:57）
