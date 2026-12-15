@@ -221,7 +221,13 @@ DUTY_FREE = re.compile(r"\b(video ?game|game cartridge|game software|game\b)|man
 DUTY_NOT = re.compile(r"console|controller|accessor|attachment|adapter|headset|camera|tamagotchi|pendulum|digivice|figure|toy|watch|handheld system", re.I)
 
 
-def duty_free(g):
+def duty_rate():
+    """12/15 10:30 オーナー「教科書通り関税率一律にして！関税は変動が激しいから」：関税は品の種類で分けず、店の設定の一律の率（米国関税_売値に対する割合）"""
+    v = (settings().get("値付けの式_第5章") or {}).get("米国関税_売値に対する割合")
+    return float(v) if v is not None else 0.15
+
+
+def duty_free(g):   # 12/15 10:21 の決めごと（ゲームソフト・漫画は0）は 10:30 にやめた（使わない）
     if KIND == "game":
         return (g.get("item_type") or "").lower() == "game"
     if MANUAL:
@@ -455,7 +461,7 @@ def main():
                 comps.sort()
                 w, box = size_of(c, g)
                 ship = judge.ship_fedex(w, box, st_tbl)
-                d = {"cost": c["price"], "dom": c.get("dom", 0), "ship": ship or 0, "fee": 0.1742, "duty": 0.0 if duty_free(g) else 0.15, "fixed": 0, "fx": cur_fx()}
+                d = {"cost": c["price"], "dom": c.get("dom", 0), "ship": ship or 0, "fee": 0.1742, "duty": duty_rate(), "fixed": 0, "fx": cur_fx()}
                 r.update(状態="新品" if cond < 3000 else "中古", 競合の数=len(comps), 競合=comps[:5],
                          カテゴリ=collections.Counter(cats).most_common(1)[0][0] if cats else "", 送料=ship)
                 if MANUAL:   # 手動の品は見送りにしない：競合が無ければコストプラス、届かなければ利益の下限の値段（12/12 09:28・12/15 08:57）
