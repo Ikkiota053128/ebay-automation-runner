@@ -502,7 +502,9 @@ def main():
                     else:
                         py, pr = judge.profit(price, d)
                         r.update(利益=py, 利益率=round(pr, 4), 結論="GO")
-                        if live:
+                        if pr > float(tt.get("利益率が高すぎる線", 0.4)):   # 25章⑥（手動の品も止めて知らせる）
+                            r.update(結論="見送り", 理由="利益率 %.0f%% が高すぎる（読みまちがいの疑い・25章⑥）" % (pr * 100))
+                        if live and r["結論"] == "GO":
                             try:
                                 sku, lid, oid, title = list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, r.get("カテゴリ"))
                                 r.update(出品="eBay %s" % lid, SKU=sku)
@@ -527,7 +529,9 @@ def main():
                     else:
                         py, pr = judge.profit(price, d)
                         r.update(利益=py, 利益率=round(pr, 4))
-                        if c["price"] > float(qs.get("相場の中央値に対する仕入値の上限", 0.6)) * comps[len(comps) // 2][0] * d["fx"]:
+                        if pr > float(tt.get("利益率が高すぎる線", 0.4)):   # 25章⑥：利益率が高すぎる品は読みまちがいを疑って出さない（12/16 08:36）
+                            r.update(結論="見送り", 理由="利益率 %.0f%% が高すぎる（競合か仕入れ先の読みまちがいの疑い・25章⑥）" % (pr * 100))
+                        elif c["price"] > float(qs.get("相場の中央値に対する仕入値の上限", 0.6)) * comps[len(comps) // 2][0] * d["fx"]:
                             r.update(結論="見送り", 理由="仕入値が相場の中央値の6割を超える（教科書 第21章）")
                         elif py < qs["floorYen"] or pr < qs["floorRate"] - 1e-9:
                             r.update(結論="見送り", 理由="利益の条件を満たさない")
