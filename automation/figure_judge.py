@@ -327,7 +327,7 @@ def list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, cat):
     if len(base) + len(tail) > 80:
         base = base[: 80 - len(tail)].rsplit(" ", 1)[0]
     title = base + tail
-    photos = [u for u in c.get("photos") or [] if str(u).startswith("https://")][:24]
+    photos = [str(u).replace(";", "%3B") for u in c.get("photos") or [] if str(u).startswith("https://")][:24]   # eBay は写真のアドレスの「;」を受け付けない
     if len(photos) < 1:
         raise RuntimeError("写真が無い")
     try:
