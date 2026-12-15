@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: listing-edit
   cancel-in-progress: false
@@ -62,3 +63,9 @@ jobs:
             git rebase --abort 2>/dev/null; git pull -q --rebase -X theirs origin main && git push -q && exit 0; git rebase --abort 2>/dev/null; sleep 5
           done
           echo "保存に失敗"; exit 1
+      - name: 直したら、すぐ管理画面を作り直す（12/15 10:29 オーナー「反映させた後画面にもすぐ反映させて！」）
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -qE "✓|✨" data_repo/data/ログ/listing_edit.log 2>/dev/null && gh api -X POST "repos/${{ github.repository }}/actions/workflows/dash.yml/dispatches" -f ref=main && echo "管理画面を作り直す" || echo "直した品なし"
