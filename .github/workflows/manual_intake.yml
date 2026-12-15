@@ -53,6 +53,7 @@ jobs:
         if: always()
         working-directory: data_repo
         run: |
+          set +e   # 保存がぶつかっても5回までやり直す（1回目の失敗で止めない）
           git config user.name "ebay-automation-bot"
           git config user.email "actions@users.noreply.github.com"
           for i in 1 2 3 4 5; do
