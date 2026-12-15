@@ -167,7 +167,7 @@ if __name__ == "__main__":
             else:
                 ng.append("・%s：%s" % (u[:80], why))
             res.append({"受付": a.get("受付", ""), "url": u, "結果": "候補にした" if c else "できなかった", "理由": why,
-                        "型番": c["型番"] if c else "", "時刻": jst()})
+                        "型番": (c.get("型番") or "型番なし") if c else "", "時刻": jst()})
         b.close()
     save_json(Q_P, sorted(q.values(), key=lambda c: -c["t"]))
     os.makedirs(os.path.dirname(NQ_P), exist_ok=True)
