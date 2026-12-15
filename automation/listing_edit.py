@@ -7,7 +7,7 @@
 - 買い手の情報は扱わない。鍵は出さない。"""
 import json, os, re, subprocess, sys, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, write_run, mark_started, read_ledger
+from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, write_run, mark_started, read_ledger, save_ledger, settings, floor_price, best_offer_terms, num
 
 NAME = "出品の編集"
 Q = os.path.join(ROOT, "data", "手動", "編集待ち.json")
@@ -60,6 +60,47 @@ def save_specs(eb, sku, title, asp):
     return chk, dropped
 
 
+def fix_ship(eb, sku, ship):
+    """台帳の海外送料を直し、利益の下限の値段（フロア）を出し直して値段を直す。
+    前の値段が前のフロアの近く（$0.50以内）なら新しいフロアへ（下げも上げも）。そうでなければ今の値段のまま（新しいフロアより安ければフロアへ上げる）。
+    オファーの値段と値下げ交渉を直し → GetItem で出品の値段を確かめ → 台帳を合わせる。"""
+    import re
+    if not (100 <= ship <= 100000):
+        raise RuntimeError("送料の数がおかしい（%s）" % ship)
+    cfg = settings()
+    rows = read_ledger()
+    r = next((x for x in rows if x["SKU"] == sku), None)
+    if not r or r.get("状態") != "出品中" or not r.get("offerId"):
+        raise RuntimeError("出品中でない・offerId が無い")
+    old_ship = num(r.get("出品時の海外送料(円)")) or 0
+    old_fp = floor_price(r, cfg)
+    old_p = num(r.get("売値(ドル)")) or 0
+    r["出品時の海外送料(円)"] = str(ship)
+    fp = floor_price(r, cfg)
+    if fp is None:
+        raise RuntimeError("フロアが出せない（台帳の値が足りない）")
+    fp = round(fp + 0.004, 2)
+    price = fp if (old_fp and abs(old_p - old_fp) <= 0.5) or old_p < fp else old_p
+    price = round(price, 2)
+    _, o = eb.call("GET", "/sell/inventory/v1/offer/" + r["offerId"])
+    o["pricingSummary"]["price"] = {"value": "%.2f" % price, "currency": "USD"}
+    pol = o.get("listingPolicies") or {}
+    pol["bestOfferTerms"] = best_offer_terms(r, cfg, price, fp=fp)
+    o["listingPolicies"] = pol
+    for k in ("offerId", "status", "listing"):
+        o.pop(k, None)
+    eb.call("PUT", "/sell/inventory/v1/offer/" + r["offerId"], o, headers={"Content-Language": "en-US"})
+    x = eb.trading("GetItem", "<ItemID>%s</ItemID>" % r.get("eBayの出品ID"))
+    live = num((re.findall(r"<CurrentPrice[^>]*>([^<]*)</CurrentPrice>", x) or [""])[0])
+    if live is None or abs(live - price) > 0.005:
+        raise RuntimeError("出品の値段が $%s のまま（$%.2f にならなかった）" % (live, price))
+    r["売値(ドル)"] = "%.2f" % price
+    r["最後に値段を変えた日時"] = jst()
+    r["メモ"] = ((r.get("メモ") or "") + " 送料を手で直した %s %d円→%d円" % (jst()[5:16], old_ship, ship)).strip()
+    save_ledger(rows, ["出品時の海外送料(円)", "売値(ドル)", "最後に値段を変えた日時", "メモ"], "送料の直し")
+    return "✓ %s：送料 %s円 → %s円・値段 $%.2f → $%.2f（フロア $%.2f）" % (sku, format(int(old_ship), ","), format(ship, ","), old_p, price, fp)
+
+
 def main():
     mark_started(NAME)
     q = load_json(Q, [])
@@ -81,6 +122,14 @@ def main():
             continue
         if sku not in known:
             msgs.append("✗ %s：台帳に無い SKU" % sku)
+            done.append(job)
+            continue
+        if job.get("種類") == "送料の直し":   # 12/15 10:12 オーナー「私が編集して直すから、編集後再度金額変えて、反映させて」
+            try:
+                msgs.append(fix_ship(eb, sku, int(job.get("送料") or 0)))
+            except (EbayError, RuntimeError, ValueError) as e:
+                errs += 1
+                msgs.append("✗ %s：送料の直し %s" % (sku, (err_text(e) if isinstance(e, EbayError) else str(e))[:300]))
             done.append(job)
             continue
         if job.get("種類") == "タイトルの直し":   # 12/13 18:24 オーナー「ok」：タイトルの改善案を入れる（項目は今のまま）

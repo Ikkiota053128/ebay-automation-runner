@@ -98,6 +98,16 @@ def materials(act):
     return m
 
 
+def du_yen(p, r, cfg):
+    """関税の見積（円）＝売値×為替×関税率（台帳の出品したときの関税率）"""
+    try:
+        from common import cur_fx, pct
+        d = pct(r.get("関税率"))
+        return round(p * cur_fx(cfg, r) * d) if p and d is not None else None
+    except Exception:
+        return None
+
+
 def build():
     cfg = settings()
     led = read_ledger()
@@ -121,7 +131,9 @@ def build():
         items.append({"sku": r["SKU"], "lid": lid, "st": st, "t": (r.get("タイトル") or "")[:90], "p": p, "fp": fp, "py": py,
                       "c": num(r.get("仕入値(円)")), "src": src_of(r.get("仕入元URL")), "u": r.get("仕入元URL") or "",
                       "chk": (r.get("最後に仕入元を確認した日時") or "")[:16], "age": age_min(r.get("最後に仕入元を確認した日時")),
-                      "d": (r.get("出品日") or "")[:10], "w": w.get(lid, 0), "v": v.get(lid)})
+                      "d": (r.get("出品日") or "")[:10], "w": w.get(lid, 0), "v": v.get(lid),
+                      # 12/15 10:12 オーナー「出品した商品関税見積り、送料見積のらんつくって！」
+                      "sh": num(r.get("出品時の海外送料(円)")), "du": du_yen(p, r, cfg)})
     act = [i for i in items if i["st"] == "出品中"]
     by_src = {}
     for i in items:
