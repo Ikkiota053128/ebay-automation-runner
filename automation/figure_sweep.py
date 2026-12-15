@@ -77,6 +77,12 @@ q = {c["id"]: c for c in load_json(QP, []) if time.time() - c.get("t", 0) < 3 * 
 out = {"時刻": jst(), "検索": 0, "一覧の品": 0, "選んだ": [], "止めた": "", "外した": {}}
 
 from playwright.sync_api import sync_playwright
+# 12/15 19:41 オーナー「Yahoo!フリマ・ラクマも探して」：時刻表 <種類>の地引網 → 仕入れ先（はじめはメルカリだけ）
+SRCS = tt.get("仕入れ先") or ["メルカリ"]
+from flea_sweep import Polite, parse as yparse, HOST as YHOST
+from stock_watch import CART_TXT
+from judge_list import more_photos
+YFM = Polite(float(tt.get("Yahoo!フリマの間_秒", 6)), YHOST) if "Yahoo!フリマ" in SRCS else None
 
 
 def wait():
@@ -110,6 +116,38 @@ with sync_playwright() as p:
         except Exception:
             continue
         out["検索"] += 1
+        # 12/15 19:41 オーナー「Yahoo!フリマ・ラクマも探して」：同じ言葉でラクマ（すぐに購入可の品だけ）と Yahoo!フリマも探す
+        for c in cards:
+            c["src"] = "メルカリ"
+        if "ラクマ" in SRCS and time.time() < T_END:
+            try:
+                wait()
+                pg.goto("https://fril.jp/s?query=%s&transaction=selling" % urllib.parse.quote(kw), wait_until="domcontentloaded", timeout=45000)
+                pg.wait_for_timeout(4000)
+                rh = pg.content()
+                if blocked(pg.inner_text("body")[:5000]):
+                    out["外した"]["ラクマの確認"] = 1
+                else:
+                    for tag in re.findall(r'<a [^>]*class="link_search_image"[^>]*>', rh):
+                        h = re.search(r'href="(https://item\.fril\.jp/[0-9a-f]+)"', tag)
+                        nm = re.search(r'data-rat-item_name="([^"]*)"', tag)
+                        pr = re.search(r'data-rat-price="(\d+)"', tag)
+                        if h and nm and pr:
+                            cards.append({"href": h.group(1), "name": nm.group(1).replace("&amp;", "&"), "price": "¥" + pr.group(1), "all": "", "src": "ラクマ"})
+                    out.setdefault("仕入れ先ごと", {}).setdefault("ラクマ", 0)
+                    out["仕入れ先ごと"]["ラクマ"] += 1
+            except Exception:
+                pass
+        if "Yahoo!フリマ" in SRCS and time.time() < T_END:
+            try:
+                code, yh = YFM.get("/search/" + urllib.parse.quote(kw) + "?open=1")
+                if code == 200:
+                    for it in yparse(yh):
+                        cards.append({"href": it["url"], "name": it["title"], "price": "¥%d" % it["price"], "all": "", "src": "Yahoo!フリマ"})
+                    out.setdefault("仕入れ先ごと", {}).setdefault("Yahoo!フリマ", 0)
+                    out["仕入れ先ごと"]["Yahoo!フリマ"] += 1
+            except Exception:
+                pass
         for c in cards:
             href = re.sub(r"^(https://jp\.mercari\.com/item/m\d+).*$", r"\1", c["href"].split("?")[0])
             if href in st["見た"] or any(href == x["url"] for x, _ in picked) or re.search(r"SOLD|売り切れ", c.get("all") or ""):
@@ -127,18 +165,65 @@ with sync_playwright() as p:
             if m:
                 out["外した"][m.group(0)] = out["外した"].get(m.group(0), 0) + 1
                 continue
-            picked.append(({"title": title[:200], "price": v, "url": href}, kw))
+            picked.append(({"title": title[:200], "price": v, "url": href, "src": c.get("src", "メルカリ")}, kw))
             if len(picked) >= pick_max:
                 break
     for it, kw in picked:
         if out["止めた"] or time.time() > T_END + 240:
             break
+        if it["src"] == "Yahoo!フリマ":   # Yahoo!フリマ：商品ページを読み（判定と出品と同じ読み方）、販売中とこの品の写真3枚以上を確かめる
+            try:
+                code, yh = YFM.get(it["url"].replace("https://" + YHOST, ""))
+                st["見た"][it["url"]] = jst()
+                if code != 200 or not CART_TXT.search(yh):   # 買えるボタンが無い＝売り切れ・取引中
+                    continue
+                yt = re.sub(r"<[^>]+>", " ", yh)
+                if NG.search(it["title"]) or kind_bad(it["title"]):
+                    continue
+                zid = re.search(r"/item/(z\d+)", it["url"])
+                ph = more_photos({"url": it["url"], "title": it["title"], "photos": []})
+                if not zid or len(ph) < 3:
+                    continue
+                cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:"}.get(KIND, "fg:") + zid.group(1)
+                q[cid] = {"id": cid, "title": it["title"], "price": it["price"], "url": it["url"], "photos": ph[:24],
+                          "dom": 0 if re.search(r"送料込み|送料無料|出品者負担", yt) else int(tt.get("送料別の国内送料_円", 1000)),
+                          "説明": re.sub(r"\s+", " ", yt)[:1500], "src": "Yahoo!フリマ", "検索語": kw, "t": time.time()}
+                out["選んだ"].append({"商品名": it["title"][:60], "値段": it["price"], "URL": it["url"], "仕入れ先": "Yahoo!フリマ"})
+            except Exception:
+                pass
+            continue
         wait()
         try:
             pg.goto(it["url"], wait_until="domcontentloaded", timeout=45000)
             pg.wait_for_timeout(5000)
             t = pg.inner_text("body")[:40000]; html = pg.content()
         except Exception:
+            continue
+        if it["src"] == "ラクマ":   # ラクマ：すぐに購入可の品だけ（購入申請の品は出さない・11/24 09:54・12/15 19:42 オーナー「ラクマは即買いできる場所限定」）
+            if blocked(t[:5000]):
+                out["止めた"] = "ロボットの確認・アクセス制限（ラクマの商品ページ）"; break
+            st["見た"][it["url"]] = jst()
+            if re.search(r"SOLD ?OUT", t[:4000]) or "購入に進む" not in t or "購入申請" in t:
+                if "購入申請" in t:
+                    out["外した"]["購入申請（ラクマ）"] = out["外した"].get("購入申請（ラクマ）", 0) + 1
+                continue
+            name = (pg.title() or "").split("の通販")[0] or it["title"]
+            desc = item_desc(pg, t, html)
+            if NG.search(name) or NG.search(desc or "") or kind_bad(name):
+                continue
+            og = (re.findall(r'property="og:image"[^>]*content="([^"]+)"', html) or re.findall(r'content="([^"]+)"[^>]*property="og:image"', html) or [""])[0]
+            rmid = re.search(r"img\.fril\.jp/img/(\d+)/", og)
+            ph = []
+            for u in re.findall(r"https://img\.fril\.jp/img/\d+/l/[^\"'\s?]+", html):
+                if (not rmid or "/img/%s/" % rmid.group(1) in u) and u not in ph:
+                    ph.append(u)
+            if len(ph) < 3:
+                continue
+            cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:"}.get(KIND, "fg:") + "rm" + it["url"].rsplit("/", 1)[-1]
+            q[cid] = {"id": cid, "title": name, "price": it["price"], "url": it["url"], "photos": ph[:24],
+                      "dom": 0 if "送料込" in t else int(tt.get("送料別の国内送料_円", 1000)), "説明": desc,
+                      "src": "ラクマ", "検索語": kw, "t": time.time()}
+            out["選んだ"].append({"商品名": name[:60], "値段": it["price"], "URL": it["url"], "仕入れ先": "ラクマ"})
             continue
         if blocked(t[:5000]):
             out["止めた"] = "ロボットの確認・アクセス制限（商品ページ）"; break
@@ -171,6 +256,9 @@ save_json(SP, st)
 save_json(QP, sorted(q.values(), key=lambda c: -c["t"])[: int(tt.get("候補の上限_件", 1000))])
 save_json(os.path.join(D, "最後.json"), out)
 msg = "【" + NAME + "の地引網】%s 検索 %d回・一覧 %d品・候補に %d品（候補の合計 %d）" % (jst(), out["検索"], out["一覧の品"], len(out["選んだ"]), len(q))
+if len(SRCS) > 1:
+    import collections as _c
+    msg += "\n仕入れ先ごとの候補：" + "・".join("%s %d" % kv for kv in _c.Counter(x.get("仕入れ先", "メルカリ") for x in out["選んだ"]).items())
 if out["止めた"]:
     msg += "\n⛔ 止めた：" + out["止めた"]; notify(msg)
 print(msg)
