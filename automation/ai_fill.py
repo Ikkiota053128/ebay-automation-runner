@@ -247,11 +247,13 @@ def main():
             nt = re.sub(r"[^a-z0-9]", "", c["title"].lower())
             tw0 = (c["title"].split() or [""])[0].lower()
             bad = []
+            # 12/15 09:30：今の出品の Brand（フィギュアは Nendoroid などの名前がタイトルの頭で、メーカー名がタイトルに無い）と同じなら取りちがえではない
+            cur_b = {re.sub(r"[^a-z0-9]", "", str(x).lower()) for x in (c["asp"].get("Brand") or [])}
             for k, vs in ans:
                 kl = k.lower()
                 for v in vs:
                     vn = re.sub(r"[^a-z0-9]", "", v.lower())
-                    if kl == "brand" and vn and tw0 and vn not in nt and re.sub(r"[^a-z0-9]", "", tw0) not in vn:
+                    if kl == "brand" and vn and tw0 and vn not in nt and re.sub(r"[^a-z0-9]", "", tw0) not in vn and vn not in cur_b:
                         bad.append("Brand=%s" % v)
                     # 12/14 19:31 オーナー「はい」：型番は、数字を含むいちばん長いことば（AW130・2500S など）がタイトルにあれば同じ品とみなす
                     _tk = sorted((re.sub(r"[^a-z0-9]", "", t.lower()) for t in re.split(r"[\s/]+", v) if re.search(r"\d", t)), key=len, reverse=True)
