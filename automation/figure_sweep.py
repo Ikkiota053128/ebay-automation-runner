@@ -63,6 +63,16 @@ T_END = time.time() + 60 * float(tt.get("時間の上限_分", 22))
 i0 = int(st.get("i", 0)) % max(1, len(WORDS))
 todo = (WORDS[i0:] + WORDS[:i0])[:n]
 st["i"] = (i0 + n) % max(1, len(WORDS))
+# 12/15 17:56 オーナー「売れた型番を読んで」（Terapeak のスクショ）：売れた品の検索語（data/<種類>/売れた検索語.json）を、期限まで毎回いちばん先に半分まで探す（順番に回す）
+import datetime as _dt
+_pri = load_json(os.path.join(D, "売れた検索語.json"), {}) or {}
+_pw = [w for w in (_pri.get("語") or []) if w not in todo]
+if _pw and (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-%d %H:%M"):
+    k = max(1, n // 2)
+    p0 = int(st.get("pi", 0)) % len(_pw)
+    head = (_pw[p0:] + _pw[:p0])[:k]
+    st["pi"] = (p0 + k) % len(_pw)
+    todo = head + [w for w in todo if w not in head][: max(0, n - len(head))]
 q = {c["id"]: c for c in load_json(QP, []) if time.time() - c.get("t", 0) < 3 * 86400}
 out = {"時刻": jst(), "検索": 0, "一覧の品": 0, "選んだ": [], "止めた": "", "外した": {}}
 
