@@ -115,11 +115,12 @@ def main():
         save_ledger(rows, ["売値(ドル)", "最後に値段を変えた日時", "メモ"], "送料を分ける試し")
     save_json(os.path.join(ROOT, "data", "判定", "送料を分ける_結果.json"), out)
     ok = sum(1 for x in out["結果"] if x.get("結果") == "✓")
-    msg = "【送料を分ける試し】%s %s %d品（成功 %d）" % (jst(), "ドライラン" if DRY else "本番", len(out["結果"]), ok)
+    msg = "【送料を分ける】%s %s %d品（成功 %d）" % (jst(), "ドライラン" if DRY else "本番", len(out["結果"]), ok)
     print(msg)
     for x in out["結果"]:
         print(x)
-    notify(msg)
+    if out["結果"]:
+        notify(msg)
     return 0
 
 
