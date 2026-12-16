@@ -28,7 +28,7 @@ def ask(name):
             with urllib.request.urlopen(req, timeout=90) as r:
                 d = json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
-            last += "[%s %s %s] " % (m, e.code, re.sub(r"\s+", " ", e.read().decode("utf-8", "ignore"))[:160])
+            last += "[%s %s %s] " % (m, e.code, re.sub(r"\s+", " ", e.read().decode("utf-8", "ignore"))[:700])
             continue
         c = (d.get("candidates") or [{}])[0]
         txt = "".join(p.get("text", "") for p in (c.get("content") or {}).get("parts", []))
@@ -50,7 +50,7 @@ def main():
         try:
             txt, src, m = ask(name)
         except Exception as e:
-            row["結果"] = "読めない：%s" % str(e)[:120]; out.append(row); print(r["SKU"], row["結果"]); continue
+            row["結果"] = "読めない：%s" % str(e)[:1500]; out.append(row); print(r["SKU"], row["結果"]); continue
         mm = re.search(r"\{.*\}", txt, re.S)
         h = None
         try:
