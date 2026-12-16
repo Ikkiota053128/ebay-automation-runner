@@ -151,6 +151,10 @@ GAME_STOP = {"the", "of", "and", "for", "game", "games", "japan", "japanese", "i
              "playstation", "nintendo", "sega", "sony", "software", "video", "with", "box", "manual", "cib", "complete"}
 
 
+CIB_W = re.compile(r"\bcib\b|complete in box|complete w|w/ ?box|with box|\bboxed\b|in box|box and manual|box & manual|\bcomplete\b", re.I)
+LOOSE_W = re.compile(r"cartridge only|cart only|\bloose\b|game only|disc only|no box|without box|soft only|cartridge & manual|\bcart\b", re.I)
+
+
 def game_words(g):
     """ゲーム：タイトルを見分ける言葉（名前の中の3文字以上の言葉。機種・よくある言葉は外す）"""
     pk = (g.get("platform_key") or "").lower()
@@ -491,8 +495,14 @@ def main():
                         break
                     continue
                 comps, cats = [], []
+                # 12/16 11:35（25章④⑤・AIのまちがい）：ゲームは箱つき（CIB）と箱なし（ソフトだけ・説明書だけ付き）を同じ品として比べない
+                g["_cib"] = bool(re.search(r"箱", c["title"]) and not re.search(r"箱(なし|無し|無|欠品)", c["title"])) if KIND == "game" else None
                 for it in items:
                     t = it.get("title", "")
+                    if KIND == "game" and not g["_cib"] and CIB_W.search(t):
+                        continue
+                    if KIND == "game" and g["_cib"] and LOOSE_W.search(t):
+                        continue
                     if (it.get("seller") or {}).get("username", "").lower() == me or str(it.get("legacyItemId", "")) in my_ids:
                         continue
                     if BAD_EN.search(t) or JUNK.search(t) or not must_ok(t, g):
