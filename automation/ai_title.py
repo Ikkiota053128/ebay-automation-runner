@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, write_run, mark_started, read_ledger, timetable
 from ai_fill import gemini
 from listing_edit import save_specs
+import title_make
 
 NAME = "タイトルの改善案"
 OUT = os.path.join(ROOT, "data", "判定", "タイトルの案.json")
@@ -135,6 +136,7 @@ def main():
                 out["案"][sku] = rec
                 if tt.get("本番"):
                     try:
+                        new = title_make.no_waste(new)
                         chk, _ = save_specs(eb, sku, new, full)
                         ok = (chk.get("title") or "") == new
                         tp = os.path.join(ROOT, "data", "判定", "タイトルを直した.json")

@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger, save_ledger, now,
                     best_offer_terms, listing_limit_left, listing_limit_spend, listing_limit_stopped)
 import judge, fig_box
+import title_make
 from price_adjust import JUNK
 from ai_fill import gemini
 
@@ -371,7 +372,7 @@ def list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d):
         if v:
             asp.append([k, v])
     l, wd, h = sorted([float(x) for x in box.split("x")], reverse=True)
-    pl = {"sku": sku, "title": title, "description": html, "categoryId": CAT, "conditionId": cond, "aspects": asp, "imageUrls": photos,
+    pl = {"sku": sku, "title": title_make.no_waste(title), "description": html, "categoryId": CAT, "conditionId": cond, "aspects": asp, "imageUrls": photos,
           "quantity": 1, "price": price, "ean": "",
           "policies": {"fulfillment": p10, "payment": "318927569011", "returns": "318925133011"},
           "pkg": {"weightG": w, "lengthCm": l, "widthCm": wd, "heightCm": h}}
@@ -451,7 +452,7 @@ def list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, cat):
             .replace("{{INCLUDED}}", esc(cn["box"]) if cn.get("box") else "Only the items in the photos"))
     p10 = load_json(os.path.join(ROOT, "data", "判定", "発送10日のポリシー.json"), {}).get("id") or "327189638011"
     l, wd, h = sorted([float(x) for x in box.split("x")], reverse=True)
-    pl = {"sku": sku, "title": title, "description": html, "categoryId": cat, "conditionId": cond, "aspects": asp, "imageUrls": photos,
+    pl = {"sku": sku, "title": title_make.no_waste(title), "description": html, "categoryId": cat, "conditionId": cond, "aspects": asp, "imageUrls": photos,
           "quantity": 1, "price": price, "ean": "",
           "policies": {"fulfillment": p10, "payment": "318927569011", "returns": "318925133011"},
           "pkg": {"weightG": w, "lengthCm": l, "widthCm": wd, "heightCm": h}}

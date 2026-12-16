@@ -3,6 +3,7 @@
 #  このプログラムがそれを読み、Inventory API で 商品の登録 → オファーの作成 → 公開 → 読み直し → 台帳に1行 → GAS に結果、の順に進める。
 #  作る前に SKU で照会し、途中で止まった品は続きからやる（二重に作らない）。
 #  時刻表.json の「実行」が false の間はドライラン（出品データを点検するだけ。eBayには出さない・GASにも返さない）。
+import title_make
 import json, os, sys, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (listing_limit_stopped, listing_limit_stop, is_limit_error)
@@ -108,7 +109,7 @@ def build(pl, loc):
         if v not in aspects[k]:
             aspects[k].append(v)
     # 商品（inventory_item）の説明は4,000文字までなので入れない。出品の説明文はオファーの listingDescription に全部入れる
-    item = {"product": {"title": pl["title"], "aspects": aspects, "imageUrls": imgs[:24]},
+    item = {"product": {"title": title_make.no_waste(pl["title"]), "aspects": aspects, "imageUrls": imgs[:24]},
             "condition": cond, "availability": {"shipToLocationAvailability": {"quantity": int(pl.get("quantity") or 1)}}}
     if pl.get("ean"):
         item["product"]["ean"] = [pl["ean"]]

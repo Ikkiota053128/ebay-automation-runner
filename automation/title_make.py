@@ -127,3 +127,29 @@ def add_working(title):
         if len(out) <= 80:
             return out
     return out[:80]
+
+
+# 12/16 20:09 オーナー「今後無駄な言葉いれないで」：どの道で作ったタイトルも、出す直前にむだな言葉を外す。
+WASTE_W = r"multicolou?r|rare|l@@k|nice|great|beautiful|awesome|amazing|wow|free shipping|fast shipping|fast ship|ships? fast|100% authentic|authentic|genuine|must have|1 unit|unit quantity"
+
+
+def no_waste(title):
+    """むだな言葉を外す：①盛った言葉・色の Multicolor ②最後の From Japan のほかの「Japan」（Cheerful JAPAN! のような名前は残す）
+    ③すぐとなりの同じ言葉のくり返し。商品の本当の名前（One Piece の One と Last One など、離れたくり返し）は残す。"""
+    t = re.sub(r"\s+", " ", title or "").strip()
+    t = re.sub(r"(?i)(?<![\w@])(%s)(?![\w@])" % WASTE_W, " ", t)
+    m = re.search(r"(?i)\s+from japan$", t)
+    if m:
+        head = re.sub(r"(?i)made in japan", "Made_in_Japan", t[:m.start()])
+        head = re.sub(r"(?i)(?<![\w-])japan(?![\w!-])", " ", head).replace("Made_in_Japan", "Made in Japan")
+        t = head + " From Japan"
+    w = t.split()
+    out = []
+    for x in w:
+        if out and out[-1].lower().strip(",.") == x.lower().strip(",.") and not re.fullmatch(r"[\d.]+", x):
+            continue
+        out.append(x)
+    t = " ".join(out)
+    t = re.sub(r"\s+([,.!])", r"\1", t)
+    t = re.sub(r"\s+", " ", t).strip(" -,/")
+    return t[:80]

@@ -416,7 +416,7 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
             raise RuntimeError("発送10日のポリシーがまだ無い（policy_10d.py）")
         pol["発送"] = p10
         html = html.replace("3 business days", "10 business days")
-    pl = {"sku": sku, "title": title, "description": html, "categoryId": cat, "conditionId": cond, "aspects": asp,
+    pl = {"sku": sku, "title": title_make.no_waste(title), "description": html, "categoryId": cat, "conditionId": cond, "aspects": asp,
           "imageUrls": c.get("_photos") or photos_of(c), "quantity": 1, "price": price, "ean": "",
           "policies": {"fulfillment": pol.get("発送", "327189638011"), "payment": pol.get("支払い", "318927569011"),
                        "returns": pol.get("返品", "318925133011")},

@@ -9,6 +9,7 @@
 - 対象：GitHub で出した形（… Used/New/Near Mint… [w/ …] From Japan）で、76文字未満の品。GAS の長いタイトルは変えない。
 - data/判定/タイトルを埋める.json：{"本番": false, "件数": 20}。ドライラン → 20品 → オーナーが見て OK → 残り（10章）。
 - 保存（PUT）のあと読み直して確かめ、台帳のタイトルも合わせる。結果は data/判定/タイトルを埋める_結果.json。"""
+import title_make
 import glob, json, os, re, sys, time, unicodedata, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import only_skus, hand_fixed, ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger, save_ledger
@@ -138,7 +139,7 @@ def fill(title, aspects, name, comp_titles=None):
     for w in words_for(head + " " + tail, aspects, name) + comp_words(head + " " + tail, comp_titles):
         if len(head) + 1 + len(w) + 1 + len(tail) <= 80 and not has(head + " " + tail, w):
             head += " " + w
-    return (head + " " + tail)[:80]
+    return title_make.no_waste(head + " " + tail)
 
 
 def main():
