@@ -84,27 +84,29 @@ def _has(t, w):
 
 def apply(title, sp, limit=80):
     """今のタイトルに、仕入れ先の言葉を当てる。戻り値（新しいタイトル, 足した言葉）。
-    - 状態：「Used」を具体的な言葉に変える（具体的な言葉が無ければ Used のまま）。New は New のまま後ろに Sealed／Unopened を足す。
+    - 状態：「Used」を具体的な言葉に変える（具体的な言葉が無ければ状態の言葉は書かない・12/17）。New は New のまま後ろに Sealed／Unopened を足す。
     - メーカー名はいちばん前に（もう入っていれば動かさない）。
     - スケール → 年 → 材質 → 大きさ の順に、80文字に入るだけ足す。今のタイトルのほかの言葉は消さない。"""
     sp = sp or {}
     t = re.sub(r"\s+", " ", title or "").strip()
-    m = re.search(r"\s+((?:Tested Working\s+)?)(New|Used)((?:\s+-\s+\w+)?)\s+From Japan$", t)
+    t = re.sub(r"(?<![\w-])Used(?=(?:\s+-\s+\w+)?\s+From Japan$)", "", t).strip()   # 12/17 08:07：Used は書かない
+    t = re.sub(r"\s+", " ", t)
+    m = re.search(r"\s+((?:Tested Working\s+)?)(?:(New)\s+)?((?:-\s+\w+\s+)?)From Japan$", t)
     if not m:
         return t, []
-    base, tw, nu = t[: m.start()], m.group(1), m.group(2)
+    base, tw, nu = t[: m.start()], m.group(1), (m.group(2) or "")
     cond = [c for c in sp.get("cond") or [] if not _has(base, c)]
     if nu == "New":
         cond = [c for c in cond if c in ("Sealed", "Unopened", "w/ Box", "Complete")]
         state = " ".join(["New"] + cond[:1])
     else:
         cond = [c for c in cond if c not in ("Sealed", "Unopened")] or ([c for c in cond if c in ("Sealed", "Unopened")] and ["Unopened"])
-        state = " ".join(cond[:3]) if cond else "Used"
-    added = [] if state in ("New", "Used") else [state]
+        state = " ".join(cond[:3])
+    added = [] if state in ("New", "") else [state]
 
     def tail():
-        return " " + (tw + state).strip() + " From Japan"
-    while len(base) + len(tail()) > limit and " " in state and state not in ("New", "Used"):
+        return " " + ((tw + state).strip() + " From Japan").strip()
+    while len(base) + len(tail()) > limit and " " in state and state != "New":
         state = state.rsplit(" ", 1)[0]   # 長すぎるときは状態の言葉を後ろから減らす
     if len(base) + len(tail()) > limit:
         return t, []

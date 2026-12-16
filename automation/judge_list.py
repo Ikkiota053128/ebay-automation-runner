@@ -295,7 +295,7 @@ tt_title = {}
 
 def make_payload(c, kind, cat, cond, price, fp, ship, sku):
     brand, model = brand_of(c["メーカー"]), c["型番"]
-    cw = "New" if cond < 3000 else "Used"
+    cw = "New" if cond < 3000 else ""   # 12/17 08:07：タイトルに Used を書かない
     title = re.sub(r"\s+", " ", "%s %s %s %s From Japan" % (brand, model, kind["言葉"], cw)).strip()[:80]
     html = open(os.path.join(HERE, "desc_template.html"), encoding="utf-8").read()
     # 11/21 13:07 オーナー「1と3」：仕入れ先の状態の説明を読んで英語の「Condition notes」にし、eBay の状態の説明の欄にも入れる

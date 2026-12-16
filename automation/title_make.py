@@ -34,7 +34,7 @@ def cond_word(cond, cn, src=""):
         return "Good"
     if "Visible signs of use" in n or (m and m.group(1) in "CD"):
         return "Fair"
-    return "Used"
+    return ""   # 12/17 08:07 オーナー「それにして！」：具体的な状態が無ければ Used を書かない（状態は eBay が別に出す）
 
 
 # 型番の頭からはっきり分かるシリーズ名（買い手が検索する名前）
@@ -59,7 +59,7 @@ ACC = [("Body only", "Body Only"), ("Box", "w/ Box"), ("Charger", "w/ Charger"),
 
 def build(brand, model, kind_word, cond, cn, src=""):
     head = re.sub(r"\s+", " ", "%s %s %s %s" % (brand, model, series(brand, model, kind_word), kind_word)).strip()
-    parts = [cond_word(cond, cn, src)]
+    parts = [w for w in [cond_word(cond, cn, src)] if w]
     box = cn.get("box") or ""
     acc = [word for key, word in ACC if key in box and key != "Body only"]
     if "Body only" in box and not acc:
@@ -92,7 +92,7 @@ def colors_in(t):
 # 仕入れ先が「動作確認済み」と書いた品（cond_note の func が Reported working）は、タイトルの状態の前に「Tested Working」を必ず入れる。
 # 80文字を超えるときは、型番より後ろの特徴の言葉を後ろから外して入れる（ブランド・型番・状態・From Japan は残す）。
 WORK = "Tested Working"
-_TAILW = re.compile(r"^(.+?) ((?:New|Used|Near Mint|Excellent|Good|Fair)(?: w/ \S+| Body Only)* From Japan)$")
+_TAILW = re.compile(r"^(.+?) ((?:(?:New|Used|Near Mint|Excellent|Good|Fair) )?(?:w/ \S+ |Body Only )*From Japan)$")
 
 
 def is_working(cn, src_name=""):
@@ -140,6 +140,10 @@ def no_waste(title):
     t = re.sub(r"(?i)(?<![\w@])(%s)(?![\w@])" % WASTE_W, " ", t)
     m = re.search(r"(?i)\s+from japan$", t)
     if m:
+        # 12/17 08:07 オーナー「それにして！」：タイトルに「Used」を入れない（状態は eBay がタイトルの下に別に出す）
+        t = re.sub(r"(?<![\w-])Used(?![\w-])", " ", t[:m.start()]) + " From Japan"
+        t = re.sub(r"\s+", " ", t).strip()
+        m = re.search(r"(?i)\s+from japan$", t)
         head = re.sub(r"(?i)made in japan", "Made_in_Japan", t[:m.start()])
         head = re.sub(r"(?i)(?<![\w-])japan(?![\w!-])", " ", head).replace("Made_in_Japan", "Made in Japan")
         t = head + " From Japan"

@@ -328,7 +328,7 @@ def make_title(g, cond):
     base = re.sub(r"\s+", " ", (g.get("name_en") or "").replace("\u3000", " ")).strip()
     if "figure" not in base.lower():
         base += " Figure"
-    tail = " %s From Japan" % ("New" if cond < 3000 else "Used")
+    tail = " New From Japan" if cond < 3000 else " From Japan"   # 12/17 08:07：タイトルに Used を書かない
     if len(base) + len(tail) > 80:
         base = base[: 80 - len(tail)].rsplit(" ", 1)[0]
     return base + tail
@@ -421,7 +421,7 @@ def list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, cat):
         if v:
             asp.append([n, v])
     sku = next_sku()
-    tail = " %s From Japan" % ("New" if cond < 3000 else "Used")
+    tail = " New From Japan" if cond < 3000 else " From Japan"   # 12/17 08:07：タイトルに Used を書かない
     base = re.sub(r"\s+", " ", (g.get("name_en") or "")).strip()
     if len(base) + len(tail) > 80:
         base = base[: 80 - len(tail)].rsplit(" ", 1)[0]
