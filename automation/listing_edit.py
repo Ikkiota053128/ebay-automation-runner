@@ -107,11 +107,25 @@ def fix_ship(eb, sku, ship, duty=None):
     return "✓ %s：%s・値段 $%.2f → $%.2f（フロア $%.2f）" % (sku, what, old_p, price, fp)
 
 
+def sync_titles():
+    """12/16 台帳のタイトルの欄も eBay に合わせる（前はタイトルを直しても台帳が古いままで、管理画面に前のタイトルが出ていた）。"""
+    td = load_json(os.path.join(ROOT, "data", "判定", "タイトルを直した.json"), {})
+    rows = read_ledger(); fixed = 0
+    for r in rows:
+        t = (td.get(r["SKU"]) or {}).get("後")
+        if t and r.get("状態") == "出品中" and r.get("タイトル") != t:
+            r["タイトル"] = t; fixed += 1
+    if fixed:
+        save_ledger(rows, ["タイトル"], "タイトルの欄を eBay に合わせる")
+        return "台帳のタイトルの欄を%d品 eBay に合わせた" % fixed
+    return ""
+
+
 def main():
     mark_started(NAME)
     q = load_json(Q, [])
     if not q:
-        print("編集待ちなし")
+        print("編集待ちなし", sync_titles())
         write_run(NAME, True, 0, 0)
         return 0
     eb = Ebay()
@@ -189,6 +203,9 @@ def main():
                 after[s] = err_text(e)[:120]
         msgs += ["✨ %s：%s" % kv for kv in after.items()]
     save_json(HAND, hand)
+    m = sync_titles()
+    if m:
+        msgs.append(m)
     save_json(Q, [j for j in q if j not in done])
     log = load_json(os.path.join(ROOT, "data", "手動", "編集の記録.json"), [])
     save_json(os.path.join(ROOT, "data", "手動", "編集の記録.json"), (log + [{"時刻": jst(), "結果": msgs}])[-200:])
