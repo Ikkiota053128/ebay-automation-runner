@@ -151,7 +151,7 @@ GAME_STOP = {"the", "of", "and", "for", "game", "games", "japan", "japanese", "i
              "playstation", "nintendo", "sega", "sony", "software", "video", "with", "box", "manual", "cib", "complete"}
 
 
-CIB_W = re.compile(r"\bcib\b|complete in box|complete w|w/ ?box|with box|\bboxed\b|in box|box and manual|box & manual|\bcomplete\b", re.I)
+CIB_W = re.compile(r"\bcib\b|complete|(?<!no )(?<!without )\bbox(ed)?\b", re.I)
 LOOSE_W = re.compile(r"cartridge only|cart only|\bloose\b|game only|disc only|no box|without box|soft only|cartridge & manual|\bcart\b", re.I)
 
 
@@ -487,8 +487,11 @@ def main():
             else:
                 cond = judge.cond_of(c["title"]) or 3000
                 filt = "buyingOptions:{FIXED_PRICE},conditionIds:{%s}" % ("1000|1500" if cond < 3000 else "3000|4000|5000|6000")
+                q = g["query"]
+                if KIND == "game":   # 12/16 11:40：検索の言葉から box・manual・CIB を外す（箱つきの品ばかり返ってくるのを防ぐ）
+                    q = re.sub(r"\s+", " ", re.sub(r"\b(box(ed)?|manual|cib|complete|in|with|w/)\b", " ", q, flags=re.I)).strip() or g["query"]
                 try:
-                    items = eb.browse(g["query"], filt)
+                    items = eb.browse(q, filt)
                 except EbayError as e:
                     r.update(結論="エラー", 理由=err_text(e)[:200]); res.append(r)
                     if e.status == 429:
