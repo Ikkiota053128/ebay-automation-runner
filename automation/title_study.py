@@ -7,8 +7,27 @@ import json, os, re, statistics, sys, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, Ebay, EbayError, err_text, jst, save_json, browse_stopped
 
-CANDS = {"nannanShop": ["nannanshop", "nannan_shop", "nannan.shop", "smileshopcamera", "smile_shop_camera", "smileshop.camera", "nannan-shop"]}
+CANDS = {"ange_rose_japan": ["ange_rose_japan", "peacelilystore", "angerosejapan", "ange-rose-japan"],
+         "aleloz-35": ["aleloz-35"],
+         "ASA PLUS": ["asaplus", "asa_plus", "asa-plus", "asa.plus"],
+         "Japan Sunny Trade": ["japansunnytrade", "japan_sunny_trade", "japan-sunny-trade", "japansunny_trade"],
+         "nannanShop": ["nannanshop", "nannan_shop", "smileshopcamera", "nannan_shop_jp", "nannanshop_jp"],
+         "Hand Picks Japan": ["handpicksjapan", "hand_picks_japan", "handpicks_japan", "hand-picks-japan"],
+         "havanaicejapan": ["havanaicejapan", "havana_ice_japan", "havanaice_japan", "havana-ice-japan"]}
 CATS = ["625", "14324", "293", "619", "1492", "1249", "220", "267", "11450", "11116", "1", "870", "58058", "11700", "888", "64482", "12576", "2984", "26395", "15032", "11232", "45100", "172008", "99", "237", "550", "260"]
+
+
+def probe(eb, seller):
+    for c in ("1", "220", "625", "11450", "293"):
+        prm = {"category_ids": c, "filter": "sellers:{%s}" % seller, "limit": 50}
+        try:
+            _, j = eb.call("GET", "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode(prm), kind="app",
+                           headers={"X-EBAY-C-MARKETPLACE-ID": "EBAY_US", "X-EBAY-C-ENDUSERCTX": "contextualLocation=country=US,zip=10001"})
+        except EbayError:
+            continue
+        if any(((it.get("seller") or {}).get("username") or "").lower() == seller.lower() for it in j.get("itemSummaries", []) or []):
+            return True
+    return False
 
 
 def fetch(eb, seller):
@@ -28,9 +47,14 @@ def fetch(eb, seller):
                 if it.get("itemId") in seen:
                     continue
                 seen.add(it.get("itemId"))
+                so = (it.get("shippingOptions") or [{}])[0]
                 out.append({"title": it.get("title", ""), "price": float((it.get("price") or {}).get("value") or 0),
                             "cat": ((it.get("categories") or [{}])[0]).get("categoryName", ""), "cond": it.get("condition", ""),
-                            "ship": ((it.get("shippingOptions") or [{}])[0].get("shippingCost") or {}).get("value")})
+                            "ship": (so.get("shippingCost") or {}).get("value"), "ship_type": so.get("shippingCostType"),
+                            "min_d": so.get("minEstimatedDeliveryDate"), "max_d": so.get("maxEstimatedDeliveryDate"),
+                            "loc": (it.get("itemLocation") or {}).get("country"), "fb": (it.get("seller") or {}).get("feedbackScore"),
+                            "fbp": (it.get("seller") or {}).get("feedbackPercentage"), "opts": it.get("buyingOptions"),
+                            "top": it.get("topRatedBuyingExperience")})
             if len(items) < 200:
                 break
     return out
@@ -43,7 +67,7 @@ def main():
     res = {"時刻": jst(), "店": {}}
     for name, cands in CANDS.items():
         for s in cands:
-            items = fetch(eb, s)
+            items = fetch(eb, s) if probe(eb, s) else []
             print(name, s, len(items))
             if items:
                 res["店"][name] = {"セラー": s, "品": items}
