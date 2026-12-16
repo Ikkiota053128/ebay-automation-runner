@@ -134,8 +134,18 @@ OTHERW = re.compile(r"\bset\b|\blot\b|bundle|complete|\bx\s?\d\b|\d\s?(?:pcs|pie
                     r"\bmini\b|hand scale|nine scale|chibi|\bcard\b|poster|sticker|badge|\bsnow\b|&|\band\b|\bwith\b.*\bfigure\b.*\bfigure\b", re.I)
 
 
+# 12/16 16:00（25章⑤・12/16 08:50 オーナー「最安値、似た商品はちゃんとチェックして！」）：形の言葉（超サイヤ人4・ギア5 など）が
+# 自分の品と競合で食いちがうときは同じ品として比べない（超サイヤ人4の悟空を、ふつうの超サイヤ人の悟空と比べていた）
+FORMS = [re.compile(x, re.I) for x in (r"super ?saiyan ?4|ssj ?4|\bss4\b", r"super ?saiyan ?3|ssj ?3|\bss3\b", r"super ?saiyan ?2|ssj ?2|\bss2\b",
+                                        r"super ?saiyan ?god|\bssg(ss)?\b", r"ultra ?instinct", r"gear ?5|gear ?fifth", r"gear ?4|gear ?fourth",
+                                        r"\bchibi\b|\bsd\b", r"\b(child|kid|young)\b")]
+
+
 def other_item(t, g):
     own = " ".join(str(g.get(k) or "") for k in ("name_en", "query", "item_type", "type_key", "key_character", "series", "line", "prize")).lower()
+    for f in FORMS:
+        if bool(f.search(own)) != bool(f.search(t)):
+            return True
     for m in OTHERW.finditer(t.lower()):
         w = m.group(0).strip()
         if w and w not in own:
@@ -533,6 +543,13 @@ def main():
                         comps.append((round(p + sh, 2), t[:70]))
                         cats.append(str((it.get("leafCategoryIds") or [""])[0]))
                 comps.sort()
+                # 12/16 16:00（25章⑩）：Gemini の作品名（series）が同じ品の競合のどれにも無いときは、作品名の読みまちがいを疑って比べない
+                # （ミクめく JK ライフの鏡音レンを「刀剣乱舞」と読んでいた）
+                if KIND in ("figure", "goods") and comps and g.get("series"):
+                    sw = [w_ for w_ in re.findall(r"[a-z0-9]{4,}", str(g["series"]).lower()) if w_ not in ("series", "ichiban", "kuji", "figure", "prize", "anime")]
+                    if sw and not any(any(w_ in t_.lower() for w_ in sw) for _, t_ in comps):
+                        comps = []
+                        r["作品名の確かめ"] = "競合に「%s」が無い" % g["series"]
                 w, box = size_of(c, g)
                 ship = judge.ship_fedex(w, box, st_tbl)
                 d = {"cost": c["price"], "dom": c.get("dom", 0), "ship": ship or 0, "fee": 0.1742, "duty": duty_rate(), "fixed": 0, "fx": cur_fx()}
