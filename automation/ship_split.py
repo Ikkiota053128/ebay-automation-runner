@@ -5,7 +5,7 @@
 - 読み直し（GET オファー・GetItem の値段と送料）で確かめてから台帳の売値を直す。記録：data/判定/送料を分ける.json（common.ship_charge がフロアと利益に送料を入れる）。
 - SHIP_SPLIT_DRY=1 ならドライラン（何も変えない）。
 """
-import os, re, sys
+import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, read_ledger, save_ledger, num, best_offer_terms, floor_price
 import common
@@ -45,7 +45,7 @@ def main():
                 _, fp = eb.call("GET", "/sell/account/v1/fulfillment_policy/" + pid)
                 svs = us_service(fp)
                 if not svs:
-                    raise RuntimeError("米国あての便が見つからない（ポリシー %s）" % pid)
+                    raise RuntimeError("米国あての便が見つからない（ポリシー %s）%s" % (pid, json.dumps(fp.get("shippingOptions"), ensure_ascii=False)[:1500]))
                 for sv in svs:
                     sv["freeShipping"] = False
                     sv["shippingCost"] = {"value": "%.2f" % CHARGE, "currency": "USD"}
