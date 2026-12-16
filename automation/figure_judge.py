@@ -339,6 +339,11 @@ def list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d):
     import cond_note
     sku = next_sku()
     title = make_title(g, cond)
+    try:   # 12/16 17:49 オーナー「はい」：メーカー名・Figure・同じ品の競合の半分以上が使う言葉を足して80文字に近づける（21章・fig_title）
+        import fig_title
+        title = fig_title.fill(title, g, r.get("競合") or [])[0]
+    except Exception:
+        pass
     for k in (g.get("line"), g.get("key_character")):   # 英語の名前に、シリーズとキャラクターが入っているか（同じ品の見分けに使った言葉）
         if k and k.lower() not in title.lower():
             raise RuntimeError("タイトルにシリーズかキャラクターが入らない（%s）" % k)
