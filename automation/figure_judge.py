@@ -342,6 +342,8 @@ def list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d):
     title = make_title(g, cond)
     try:   # 12/16 17:49 オーナー「はい」：メーカー名・Figure・同じ品の競合の半分以上が使う言葉を足して80文字に近づける（21章・fig_title）
         import fig_title
+        import fig_spec   # 12/16 22:51 オーナー「すべていれて！今後の出品もこうのようにして！」：仕入れ先の状態・メーカー・スケール・材質・大きさ・年を先に入れる
+        title = fig_spec.apply(title, fig_spec.spec(c.get("title", ""), c.get("説明", "")))[0]
         title = fig_title.fill(title, g, r.get("競合") or [])[0]
     except Exception:
         pass
@@ -424,6 +426,11 @@ def list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, cat):
     if len(base) + len(tail) > 80:
         base = base[: 80 - len(tail)].rsplit(" ", 1)[0]
     title = base + tail
+    try:   # 12/16 22:51 オーナー「すべていれて！今後の出品もこうのようにして！」：仕入れ先に書いてある状態・メーカー・スケール・材質・大きさ・年を入れる（fig_spec）
+        import fig_spec
+        title = fig_spec.apply(title, fig_spec.spec(c.get("title", ""), c.get("説明", "")))[0]
+    except Exception:
+        pass
     photos = [str(u).replace("&amp;", "&").replace(";", "%3B") for u in c.get("photos") or [] if str(u).startswith("https://")]   # eBay は写真のアドレスの「;」を受け付けない
     m0 = re.search(r"/users/([0-9a-f]+)/i-img\d+x\d+-(\d{13})", photos[0]) if photos else None
     if m0:   # Yahoo!フリマ・ヤフオク：ページの中のほかの品の写真を使わない（同じ出品者・同じ出品の時刻の写真だけ）

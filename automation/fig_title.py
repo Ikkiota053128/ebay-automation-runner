@@ -28,7 +28,7 @@ def _has(t, w):
 def fill(title, g, comps, limit=80):
     """title：今のタイトル。g：Gemini の答え。comps：同じ品の競合 [(値段, タイトル)…]。戻り値（新しいタイトル, 足した言葉）"""
     t = re.sub(r"\s+", " ", re.sub(r"(?i)\bmulticolou?r\b", " ", title)).strip()
-    m = re.search(r"\s+((?:Tested Working\s+)?(?:New|Used)(?:\s+-\s+\w+)?\s+From Japan)$", t)
+    m = re.search(r"\s+((?:Tested Working\s+)?(?:(?:New|Used|Unopened|Sealed|Opened|Displayed|Loose|w/ Box|Complete)\s+)+(?:-\s+\w+\s+)?From Japan)$", t)
     tail = " " + m.group(1) if m else " From Japan"
     base = t[: m.start()] if m else re.sub(r"(?i)\s*from japan$", "", t)
     room = limit - len(tail)
