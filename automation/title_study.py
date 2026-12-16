@@ -7,9 +7,7 @@ import json, os, re, statistics, sys, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, Ebay, EbayError, err_text, jst, save_json, browse_stopped
 
-CANDS = {"nannanShop": ["smileshopcamera", "nannanshop"],
-         "everyday.gj.shop": ["everyday.gj.shop", "everydaygjshop"],
-         "kiyoshi_378": ["kiyoshi_378", "kiyoshi378"]}
+CANDS = {"nannanShop": ["nannanshop", "nannan_shop", "nannan.shop", "smileshopcamera", "smile_shop_camera", "smileshop.camera", "nannan-shop"]}
 CATS = ["625", "14324", "293", "619", "1492", "1249", "220", "267", "11450", "11116", "1", "870", "58058", "11700", "888", "64482", "12576", "2984", "26395", "15032", "11232", "45100", "172008", "99", "237", "550", "260"]
 
 
@@ -25,6 +23,8 @@ def fetch(eb, seller):
                 print(seller, c, err_text(e)[:150]); break
             items = j.get("itemSummaries", []) or []
             for it in items:
+                if ((it.get("seller") or {}).get("username") or "").lower() != seller.lower():   # セラーで絞れていない返事は使わない
+                    continue
                 if it.get("itemId") in seen:
                     continue
                 seen.add(it.get("itemId"))
@@ -50,7 +50,10 @@ def main():
                 break
         else:
             res["店"][name] = {"セラー": None, "品": []}
-    save_json(os.path.join(ROOT, "data", "判定", "タイトルの研究.json"), res)
+    p = os.path.join(ROOT, "data", "判定", "タイトルの研究.json")
+    old = json.load(open(p)) if os.path.exists(p) else {"店": {}}
+    old["店"].update(res["店"]); old["時刻"] = res["時刻"]
+    save_json(p, old)
     return 0
 
 
