@@ -37,7 +37,22 @@ def ask(name):
     raise RuntimeError(last)
 
 
+def probe():
+    """検索なしで1回だけ聞く：429 が検索つきだけかを見分ける"""
+    key = os.environ["GEMINI_API_KEY"]
+    body = json.dumps({"contents": [{"parts": [{"text": "Say OK"}]}]}).encode()
+    for m in MODELS:
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % m, data=body,
+                                     headers={"Content-Type": "application/json", "x-goog-api-key": key})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                print("検索なし", m, "OK"); return
+        except urllib.error.HTTPError as e:
+            print("検索なし", m, e.code)
+
+
 def main():
+    probe()
     n = int(os.environ.get("FH_N", "5"))
     st = json.load(open(os.path.join(ROOT, "data", "判定", "送料表.json"), encoding="utf-8"))["FedEx"]
     led = [r for r in csv.DictReader(open(os.path.join(ROOT, "台帳.csv"), encoding="utf-8"))
