@@ -48,6 +48,8 @@ def main():
             _, o = eb.call("GET", "/sell/inventory/v1/offer/" + r["offerId"])
             pol = o.get("listingPolicies") or {}
             pid = pol.get("fulfillmentPolicyId")
+            if pid in rec["ポリシー"].values():   # もう写しのポリシーになっている品（前の回で途中まで変わった品）
+                rec["ポリシー"].setdefault(pid, pid)
             if pid not in rec["ポリシー"]:
                 _, fp = eb.call("GET", "/sell/account/v1/fulfillment_policy/" + pid)
                 svs = us_service(fp)
