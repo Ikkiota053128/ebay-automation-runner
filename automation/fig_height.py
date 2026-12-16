@@ -10,7 +10,7 @@ import judge, fig_box
 
 ROOT = os.environ.get("LEDGER_ROOT", ".")
 OFFICIAL = re.compile(r"1kuji\.com|bandaispirits|bsp-prize|banpresto|goodsmile|segaplaza|sega-prize|prize\.sega|furyu|taito|kotobukiya|megahouse|aniplex|alter-web|amiami|hlj\.com|tamashii", re.I)
-MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"]
+MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3.5-flash"]
 
 
 def ask(name):
@@ -28,7 +28,7 @@ def ask(name):
             with urllib.request.urlopen(req, timeout=90) as r:
                 d = json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
-            last = "%s %s" % (e.code, e.read().decode("utf-8", "ignore")[:200])
+            last += "[%s %s %s] " % (m, e.code, re.sub(r"\s+", " ", e.read().decode("utf-8", "ignore"))[:160])
             continue
         c = (d.get("candidates") or [{}])[0]
         txt = "".join(p.get("text", "") for p in (c.get("content") or {}).get("parts", []))
