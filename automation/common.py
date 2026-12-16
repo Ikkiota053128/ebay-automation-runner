@@ -360,6 +360,20 @@ def tidy_price(p, fp=None, cap=None, cfg=None):
     return p
 
 
+_SHIP_SPLIT = None
+
+
+def ship_charge(row):
+    """12/17 00:14 オーナー「ここやって」：送料を別にもらう試しの品（data/判定/送料を分ける.json）の、買い手からもらう送料（ドル）。ほかの品は 0。"""
+    global _SHIP_SPLIT
+    if _SHIP_SPLIT is None:
+        try:
+            _SHIP_SPLIT = (load_json(os.path.join(ROOT, "data", "判定", "送料を分ける.json"), {}) or {}).get("品", {})
+        except Exception:
+            _SHIP_SPLIT = {}
+    return float((_SHIP_SPLIT.get((row or {}).get("SKU", "")) or {}).get("送料_ドル") or 0)
+
+
 def floor_price(row, cfg):
     """利益の条件（率5%・1,500円）を満たす一番安い売値（ドル）。必要な値が欠けていれば None。"""
     f = cfg.get("値付けの式_第5章", {})
@@ -376,7 +390,7 @@ def floor_price(row, cfg):
     p2 = (cost + ship + fixed) / (fx * (keep - rate)) if keep - rate > 0 else None
     if p2 is None:
         return None
-    return round(max(p1, p2) + 0.005, 2)
+    return round(max(p1, p2) + 0.005 - ship_charge(row), 2)   # 送料を別にもらう品は、もらう送料の分だけ売値の下限が下がる（合計は同じ）
 
 
 def price_at_rate(row, cfg, rate):
@@ -389,7 +403,7 @@ def price_at_rate(row, cfg, rate):
     fixed = (num(row.get("固定費(円)")) or 0) + (num(row.get("国内送料(円)")) or 0)
     if not fx or fee is None or duty is None or not cost or not ship or 1 - fee - duty - rate <= 0:
         return None
-    return round((cost + ship + fixed) / (fx * (1 - fee - duty - rate)) + 0.005, 2)
+    return round((cost + ship + fixed) / (fx * (1 - fee - duty - rate)) + 0.005 - ship_charge(row), 2)
 
 
 def best_offer_terms(row, cfg, price, fp=None, textbook=None):
@@ -413,6 +427,7 @@ def best_offer_terms(row, cfg, price, fp=None, textbook=None):
 def profit_yen(price, row, cfg):
     f = cfg.get("値付けの式_第5章", {})
     fx = cur_fx(cfg, row)
+    price = price + ship_charge(row)   # 送料を別にもらう品は、もらう送料も売上に入れる
     return price * fx * (1 - pct(row.get("手数料率")) - fee_extra(cfg) - pct(row.get("関税率"))) - num(row.get("仕入値(円)")) \
         - num(row.get("出品時の海外送料(円)")) - (num(row.get("固定費(円)")) or 0) - (num(row.get("国内送料(円)")) or 0)
 
