@@ -8,6 +8,12 @@ on:
       dry:
         description: "1 ならドライラン"
         default: "1"
+      all:
+        description: "1 なら出品中の全部の品"
+        default: "0"
+      n:
+        description: "件数"
+        default: "20"
 permissions:
   contents: write
 concurrency:
@@ -38,6 +44,8 @@ jobs:
           GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
           GAS_SEND_TOKEN: ${{ secrets.GAS_SEND_TOKEN }}
           SHIP_SPLIT_DRY: ${{ github.event.inputs.dry }}
+          SHIP_SPLIT_ALL: ${{ github.event.inputs.all }}
+          SHIP_SPLIT_N: ${{ github.event.inputs.n }}
         run: |
           mkdir -p data_repo/data/ログ
           rc=0

@@ -36,7 +36,11 @@ def main():
     rec = load_json(P, {"品": {}, "ポリシー": {}})
     rows = read_ledger()
     live = sorted([r for r in rows if r.get("状態") == "出品中" and r["SKU"].startswith("GFG-") and r.get("offerId")], key=lambda r: r["SKU"])
-    pick = [r for i, r in enumerate(live) if i % 2 == 0 and r["SKU"] not in rec["品"]][:N]
+    if os.environ.get("SHIP_SPLIT_ALL") == "1":   # 12/17 00:24 オーナー「残りも全て変えて」：出品中の全部の品（フィギュア以外も）
+        live = sorted([r for r in rows if r.get("状態") == "出品中" and r.get("offerId") and not r["SKU"].startswith("STK-")], key=lambda r: r["SKU"])
+        pick = [r for r in live if r["SKU"] not in rec["品"]][:N]
+    else:
+        pick = [r for i, r in enumerate(live) if i % 2 == 0 and r["SKU"] not in rec["品"]][:N]
     out = {"時刻": jst(), "ドライラン": DRY, "送料_ドル": CHARGE, "結果": []}
     for r in pick:
         sku = r["SKU"]
