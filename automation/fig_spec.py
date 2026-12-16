@@ -64,7 +64,7 @@ def spec(jp_title, desc=""):
         out["material"] = "PVC"
     m = re.search(r"(全高|高さ|全長|サイズ)\s*[:：]?\s*(約|およそ)?\s*(\d{1,2}(?:\.\d)?)\s*(cm|センチ|㎝)", both, re.I)
     if m and 3 <= float(m.group(3)) <= 60:
-        out["size"] = "%scm" % m.group(3).rstrip("0").rstrip(".")
+        out["size"] = "%scm" % re.sub(r"\.0$", "", m.group(3))
     else:
         m = re.search(r"(全高|高さ|全長)\s*[:：]?\s*(約|およそ)?\s*(\d{2,3})\s*(mm|ミリ|㎜)", both, re.I)
         if m and 30 <= int(m.group(3)) <= 600:
