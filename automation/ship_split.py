@@ -20,6 +20,9 @@ def us_service(fp):
     """米国あての便（INTERNATIONAL の便のうち、送る先に US があるもの）"""
     hits = []
     for o in fp.get("shippingOptions") or []:
+        if o.get("optionType") == "DOMESTIC":   # eBay US では米国あての便は DOMESTIC（SpeedPAK）
+            hits += list(o.get("shippingServices") or [])
+            continue
         for sv in o.get("shippingServices") or []:
             inc = [x.get("regionName") for x in ((sv.get("shipToLocations") or {}).get("regionIncluded") or [])]
             if "US" in inc or "United States" in inc:
