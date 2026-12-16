@@ -9,7 +9,7 @@ import collections, json, math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger, save_ledger, now,
                     best_offer_terms, listing_limit_left, listing_limit_spend, listing_limit_stopped)
-import judge
+import judge, fig_box
 from price_adjust import JUNK
 from ai_fill import gemini
 
@@ -228,6 +228,10 @@ def must_ok(t, g):
     return bool(g.get("line") or g.get("number")) and bool(g.get("key_character"))
 
 
+FIG_BIG = re.compile(r"last ?one|ラストワン|ラスト賞|\bA賞|\ba prize|maximum|マキシマム|giant|ギガント|\bbig\b|ビッグ|jumbo|ジャンボ|特大|statue|deluxe|g\.e\.m|\bgem\b|portrait|p\.o\.p|masterlise|マスタライズ|premium|プレミアム|\bspm\b|pop up|ポップアップ", re.I)
+FIG_SMALL = re.compile(r"noodle stopper|ぬーどるストッパー|s\.h\.figuarts|figuarts zero|フィギュアーツzero|\b[b-h] prize|[b-hＢ-Ｈ]賞|q ?posket|world collectable|ワーコレ|\bwcf\b", re.I)
+
+
 def size_of(c, g):
     t = (c["title"] or "") + " " + (g.get("line") or "")
     if MANUAL:   # 手動の型番なし：大きさの区分で箱と重さ（付属品は judge.acc_pack で足す・23章）
@@ -252,6 +256,18 @@ def size_of(c, g):
         return (350, "25x20x12") if re.search(r"ぬいぐるみ|マスコット|plush", t + " " + (g.get("item_type") or ""), re.I) else (150, "18x13x4")
     if re.search(r"1/[4-8]|スケール|scale", t, re.I):
         return 1800, "45x32x30"
+    # 12/16 11:40 オーナー「はい、OK」：説明に全高・箱の大きさがあればそれで箱を出す（fig_box）。
+    # 小さめの種類（C〜H賞・ぬーどるストッパー・S.H.Figuarts・Figuarts ZERO・Qposket・ワーコレ）は 28x18x15。
+    # ラストワン・A賞・G.E.M.・P.O.P・MASTERLISE・プレミアム・ギガント・BIG などは今までの箱のまま（少なく見積もらない・25章⑦）
+    tt2 = t + " " + str(g.get("prize") or "") + " " + str(g.get("name_en") or "")
+    try:
+        b = fig_box.read_box(c.get("title", "") + " " + (c.get("説明") or ""))
+    except Exception:
+        b = None
+    if b and not FIG_BIG.search(tt2):
+        return b[0], b[1]
+    if not FIG_BIG.search(tt2) and FIG_SMALL.search(tt2):
+        return 900, "28x18x15"
     if re.search(r"ねんどろいど|nendoroid|figma|q ?posket|ちびきゅん|ワーコレ|wcf", t, re.I):
         return 500, "22x16x12"
     return 900, "32x22x18"
