@@ -13,7 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import ROOT, load_json, save_json, now, read_ledger  # noqa: E402
+from common import ROOT, load_json, save_json, now, read_ledger, notify  # noqa: E402
 
 KINDS = ["フィギュア", "アニメグッズ", "ゲーム", "おもちゃと本"]
 A_DAYS, B_DAYS, B_JUDGE, MIN_LIST, AGE, UNSOLD = 90, 14, 30, 2, 14, 60
@@ -72,6 +72,8 @@ def main():
         save_json(rp, rs)
         print(f"{kind}：言葉 {len(words)}・休み {len(rest)}・探す {len([w for w in words if w not in rest])}")
     print("\n".join(rep) or "変わりなし")
+    if rep:
+        notify("🌱 言葉を育てる（毎日）\n" + "\n".join(rep[:40]))
     return 0
 
 
