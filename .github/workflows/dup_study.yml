@@ -4,6 +4,10 @@
 name: 重複の研究（読むだけ）
 on:
   workflow_dispatch:
+    inputs:
+      seller:
+        description: セラー名の候補（カンマ区切り）
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -33,6 +37,7 @@ jobs:
           NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
           GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
           GAS_SEND_TOKEN: ${{ secrets.GAS_SEND_TOKEN }}
+          DUP_SELLER: ${{ inputs.seller }}
         run: |
           mkdir -p data_repo/data/ログ
           rc=0

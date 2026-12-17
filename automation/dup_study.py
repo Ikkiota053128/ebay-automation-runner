@@ -26,8 +26,24 @@ def main():
     eb = Ebay()
     if not eb.ready() or browse_stopped():
         print("鍵が無い・Browse が止まっている"); return 0
-    it = get(eb, "/buy/browse/v1/item/get_item_by_legacy_id?legacy_item_id=" + ITEM)
-    seller = (it.get("seller") or {}).get("username")
+    cands = [x for x in os.environ.get("DUP_SELLER", "").split(",") if x.strip()]
+    it, seller = {}, None
+    if cands:   # 12/17 09:54：店の名前から探す（セラー名の候補を順に試す）
+        for c in cands:
+            for cat in ("1", "220", "183454", "11116"):
+                try:
+                    j = get(eb, "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode({"category_ids": cat, "filter": "sellers:{%s}" % c.strip(), "limit": 50}))
+                except EbayError:
+                    continue
+                if any(((x.get("seller") or {}).get("username") or "").lower() == c.strip().lower() for x in j.get("itemSummaries", []) or []):
+                    seller = c.strip(); break
+            if seller:
+                break
+        if not seller:
+            print("セラーが見つからない", cands); return 0
+    else:
+        it = get(eb, "/buy/browse/v1/item/get_item_by_legacy_id?legacy_item_id=" + ITEM)
+        seller = (it.get("seller") or {}).get("username")
     print("セラー", seller, "fb", (it.get("seller") or {}).get("feedbackScore"))
     seen, items = set(), []
     for c in CATS:
@@ -59,7 +75,7 @@ def main():
     out = {"時刻": jst(), "元の品": {"id": ITEM, "title": it.get("title"), "epid": it.get("epid"), "price": (it.get("price") or {}).get("value")},
            "セラー": seller, "出品中": len(items), "元の品と同じ": same,
            "同じタイトル": sorted(dup_t.values(), key=len, reverse=True), "同じ品番": sorted(dup_e.values(), key=len, reverse=True)}
-    save_json(os.path.join(ROOT, "data", "判定", "重複の研究.json"), out)
+    save_json(os.path.join(ROOT, "data", "判定", "重複の研究_%s.json" % seller), out)
     print("出品中", len(items), "同じタイトルの組", len(dup_t), "同じ品番の組", len(dup_e), "元の品と同じ", len(same))
     return 0
 
