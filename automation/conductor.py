@@ -90,8 +90,19 @@ def main():
     jobs = load()
     print("指揮役 開始 %s UTC・見る仕事 %d本" % (dt.datetime.utcnow().strftime("%m/%d %H:%M"), len(jobs)), flush=True)
     done = set()
+    last_reload = time.time()
     while time.time() - t0 < RUN_MIN * 60:
         now = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0)
+        if time.time() - last_reload > 600:   # 12/17 17:08：新しく足した仕事（figure_sweep2・3 など）も見るように、10分ごとに読み直す
+            last_reload = time.time()
+            try:
+                subprocess.run(["git", "pull", "-q"], cwd=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), capture_output=True, timeout=60)
+                nj = load()
+                if set(nj) != set(jobs):
+                    print("%s UTC 仕事を読み直した %d本 → %d本" % (now.strftime("%H:%M"), len(jobs), len(nj)), flush=True)
+                jobs = nj
+            except Exception as e:
+                print("読み直せない %s" % str(e)[:80], flush=True)
         for name, crons in jobs.items():
             # 予定の時刻（LATE 分より前・LOOKBACK 分以内）のうち、いちばん新しいもの
             slot = None
