@@ -21,6 +21,12 @@ def main():
     sw = (load_json(os.path.join(ROOT, "data", "フィギュア", "売れた検索語.json"), {}) or {}).get("語") or []
     rest = set(((load_json(os.path.join(ROOT, "data", "フィギュア", "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())
     sw = [w for w in sw if w not in rest]
+    from common import timetable
+    if OUT != "店の試し" and not (timetable("フィギュアの地引網") or {}).get("売れた語だけ", True):
+        # 12/17 17:45 オーナー「教科書通に戻して」：売れた語のあとに、ふだんの検索語（休ませた言葉は外す）も探す
+        bw = load_json(os.path.join(ROOT, "data", "フィギュア", "検索語.json"), []) or []
+        bw = bw.get("語", []) if isinstance(bw, dict) else bw
+        sw = sw + [w for w in bw if w not in rest and w not in sw]
     rk = {"id": os.environ.get("RAKUTEN_APP_ID", "").strip(), "access": os.environ.get("RAKUTEN_ACCESS_KEY", "").strip(),
           "relay": os.environ.get("RAKUTEN_RELAY_URL", "").strip(), "relay_token": os.environ.get("RAKUTEN_RELAY_TOKEN", "").strip()}
     ya = os.environ.get("YAHOO_CLIENT_ID", "").strip()

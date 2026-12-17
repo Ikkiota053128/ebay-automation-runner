@@ -99,6 +99,26 @@ if tt.get("売れた語だけ", True):
     else:
         todo = []
         print("オーナーの売れた語が無い（または期限切れ）ので探さない")
+else:
+    # 12/17 17:45 オーナー「教科書通に戻して」：教科書 第3章「キーワードリストは育つもの」。売れた語（期限の中）を先に半分、
+    # 残りはふだんの検索語（検索語.json）。どちらも休ませた言葉は探さない。何本かで回すときは言葉を分ける
+    _rest = set(((load_json(os.path.join(D, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())
+    _sold = [w for w in (_pri.get("語") or []) if w not in _rest] if (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-%d %H:%M") else []
+    _base = [w for w in WORDS if w not in _rest and w not in _sold]
+    _sold = [w for _k, w in enumerate(_sold) if _k % SHARD_N == SHARD_I] or _sold
+    _base = [w for _k, w in enumerate(_base) if _k % SHARD_N == SHARD_I] or _base
+    k = max(1, n // 2) if _base else n
+    head = []
+    if _sold:
+        _p0 = int(st.get("pi2", 0)) % len(_sold)
+        head = (_sold[_p0:] + _sold[:_p0])[:k]
+        st["pi2"] = (_p0 + len(head)) % len(_sold)
+    tail = []
+    if _base:
+        _b0 = int(st.get("bi", 0)) % len(_base)
+        tail = (_base[_b0:] + _base[:_b0])[: max(0, n - len(head))]
+        st["bi"] = (_b0 + len(tail)) % len(_base)
+    todo = head + tail
 q = {c["id"]: c for c in load_json(QP, []) if time.time() - c.get("t", 0) < 3 * 86400}
 out = {"時刻": jst(), "検索": 0, "一覧の品": 0, "選んだ": [], "止めた": "", "外した": {}}
 

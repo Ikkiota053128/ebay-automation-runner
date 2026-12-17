@@ -31,6 +31,10 @@ def main():
     for kind in KINDS:
         D = os.path.join(ROOT, "data", kind)
         words = (load_json(os.path.join(D, "売れた検索語.json"), {}) or {}).get("語") or []
+        # 12/17 17:45 オーナー「教科書通に戻して」：ふだんの検索語も同じく結果で育てる（休ませる・戻す）
+        _bw = load_json(os.path.join(D, "検索語.json"), []) or []
+        _bw = _bw.get("語", []) if isinstance(_bw, dict) else _bw
+        words = list(words) + [w for w in _bw if w not in words]
         stats = load_json(os.path.join(D, "検索語の成績.json"), {}) or {}
         stats = stats.get("語", stats)
         rp = os.path.join(D, "休ませる言葉.json")
