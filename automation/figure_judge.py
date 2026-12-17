@@ -27,9 +27,16 @@ D = os.path.join(ROOT, "data", "手動", "型番なし") if MANUAL else os.path.
 tt = timetable(NAME + "の判定") or {}
 cfg = load_json(os.path.join(D, "判定.json"), {"本番": False})
 OUTP = os.path.join(ROOT, "data", "判定", NAME + "の判定.json")
+# 12/17 16:27 オーナー「試して」：楽天・Yahoo!ショッピングのフィギュアの試し（TRY_DIR）。いつもドライラン（出品しない）
+SWD = D
+TRY = os.environ.get("TRY_DIR", "").strip()
+if TRY:
+    D = os.path.join(ROOT, "data", TRY)
+    cfg = {"本番": False}
+    OUTP = os.path.join(ROOT, "data", "判定", TRY + "の判定.json")
 MODELS = tt.get("モデル") or ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
 BATCH = int(tt.get("まとめて聞く_品", 20))
-N = int(tt.get("1回の件数", 40))
+N = int(os.environ.get("TRY_N") or tt.get("1回の件数", 40))
 BAD_EN = re.compile(r"custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|gk\b|garage kit|resin kit|lot\b|lot of|set of|bundle|"
                     r"box only|empty box|stand only|base only|no figure|parts only|broken|damaged|junk|for parts|keychain|acrylic|plush|"
                     r"poster|card\b|sticker|badge|t-?shirt|book\b|manga\b|dvd|blu-?ray|nsfw|adult|18\+|r18|cast ?off", re.I)
@@ -495,8 +502,8 @@ def main():
     cands = sorted(_cs.values(), key=lambda c: -c.get("t", 0))
     # 12/17 11:27 オーナー「勝手に推測して、売れそうな型番自動リサーチ禁止！」：オーナーが送った売れた品の言葉で見つけた候補だけ判定する（手動の品は別）
     if not MANUAL and (tt.get("売れた語だけ", True)):
-        _sw = set((load_json(os.path.join(D, "売れた検索語.json"), {}) or {}).get("語") or [])
-        _sw -= set(((load_json(os.path.join(D, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())  # 12/17 13:53 休ませた言葉は判定しない
+        _sw = set((load_json(os.path.join(SWD, "売れた検索語.json"), {}) or {}).get("語") or [])
+        _sw -= set(((load_json(os.path.join(SWD, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())  # 12/17 13:53 休ませた言葉は判定しない
         cands = [c for c in cands if c.get("検索語") in _sw]
     cands = cands[:N]
     if not cands:
