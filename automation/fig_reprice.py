@@ -122,6 +122,8 @@ def main():
         x.update(新しい値段=new, 決め方=how)
         if abs(new - cur) < 0.01:
             x["結果"] = "そのまま"; res.append(x); continue
+        if cur and new > cur * (1 + maxdrop):   # 大きく上げる品は、競合の見分けちがいを疑ってオーナーに見せる
+            x["結果"] = "%.0f%%の値上げになる（30%%より大きい値上げはしない・オーナーに知らせる）" % ((new / cur - 1) * 100); res.append(x); continue
         if cur and new < cur * (1 - maxdrop):
             x["結果"] = "%.0f%%の値下げになる（30%%より大きい値下げはしない・オーナーに知らせる）" % ((1 - new / cur) * 100); res.append(x); continue
         if changed >= cap:
