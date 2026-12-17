@@ -490,6 +490,7 @@ def main():
     # 12/17 11:27 オーナー「勝手に推測して、売れそうな型番自動リサーチ禁止！」：オーナーが送った売れた品の言葉で見つけた候補だけ判定する（手動の品は別）
     if not MANUAL and (tt.get("売れた語だけ", True)):
         _sw = set((load_json(os.path.join(D, "売れた検索語.json"), {}) or {}).get("語") or [])
+        _sw -= set(((load_json(os.path.join(D, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())  # 12/17 13:53 休ませた言葉は判定しない
         cands = [c for c in cands if c.get("検索語") in _sw]
     cands = cands[:N]
     if not cands:

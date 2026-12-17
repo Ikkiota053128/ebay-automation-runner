@@ -78,7 +78,9 @@ if _pw and (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-
 # 12/17 11:27 オーナー「今日からテラピーク30日で2個以上売れた商品をおくるから、売れる型番、商品名で自動リサーチして！関係ないものは自動リサーチしないで！
 # 勝手に推測して、売れそうな型番自動リサーチ禁止！」：探すのはオーナーが送った売れた品の言葉（売れた検索語.json・期限の中）だけ。ふだんの検索語.json は使わない
 if tt.get("売れた語だけ", True):
-    _all = [w for w in (_pri.get("語") or [])] if (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-%d %H:%M") else []
+    # 12/17 13:53 オーナー「ダメな型番はやすませるようにして！」：休ませた言葉（休ませる言葉.json）は探さない
+    _rest = set(((load_json(os.path.join(D, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())
+    _all = [w for w in (_pri.get("語") or []) if w not in _rest] if (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-%d %H:%M") else []
     if _all:
         _p0 = int(st.get("pi2", 0)) % len(_all)
         todo = (_all[_p0:] + _all[:_p0])[:n]
