@@ -1,4 +1,5 @@
-"""楽天市場・Yahoo!ショッピングでフィギュアを探す試し（12/17 16:27 オーナー「試して」・読むだけ・出品しない）
+"""楽天市場・Yahoo!ショッピングでフィギュアを探す（12/17 16:27 オーナー「試して」→ 16:46「はい、いれて！」）
+OUT=フィギュア のときは data/フィギュア/候補_店.json に入れ、ふだんのフィギュアの判定（figure_judge）が判定して出す。
 売れた検索語（data/フィギュア/売れた検索語.json・26章）だけで、公式の API で検索し、1語・1店の種類につき安い順に2品を
 data/店の試し/候補.json に入れる。判定は figure_judge.py を TRY_DIR=店の試し で動かす（いつもドライラン）。"""
 import os, re, sys, time, json
@@ -10,7 +11,9 @@ NG = re.compile(r"非公式|互換|海外版|海外製|中国製|ノーブラン
                 r"自作|R-?18|18禁|成人向|アダルト|キャストオフ|エロ|ジャンク|破損|欠品|欠損|折れ|難あり|訳あり|まとめ売り|まとめ|セット売り|詰め合わせ|"
                 r"\d+体セット|\d+点セット|\d+種セット|\d+種類|セット|大量|空箱|箱のみ|台座のみ|パーツのみ|部品", re.I)
 
-D = os.path.join(ROOT, "data", "店の試し")
+OUT = os.environ.get("OUT", "店の試し")
+D = os.path.join(ROOT, "data", OUT)
+QF = os.path.join(D, "候補.json" if OUT == "店の試し" else "候補_店.json")
 os.makedirs(D, exist_ok=True)
 
 
@@ -21,7 +24,10 @@ def main():
     rk = {"id": os.environ.get("RAKUTEN_APP_ID", "").strip(), "access": os.environ.get("RAKUTEN_ACCESS_KEY", "").strip(),
           "relay": os.environ.get("RAKUTEN_RELAY_URL", "").strip(), "relay_token": os.environ.get("RAKUTEN_RELAY_TOKEN", "").strip()}
     ya = os.environ.get("YAHOO_CLIENT_ID", "").strip()
-    out, seen = [], set()
+    from judge_list import more_photos
+    done = load_json(os.path.join(D, "判定済み.json"), {}) or {}
+    old = [c for c in (load_json(QF, []) or []) if c.get("id") not in done and time.time() - c.get("t", 0) < 3 * 86400]
+    out, seen = old, {c["id"] for c in old} | set(done)
     st = {"語": len(sw), "楽天": {"見た": 0, "選んだ": 0, "エラー": 0}, "Yahoo!ショッピング": {"見た": 0, "選んだ": 0, "エラー": 0}}
     for w in sw:
         m = {"maker": "", "model": w, "cap": 0}
@@ -35,13 +41,24 @@ def main():
             st[src]["見た"] += len(items)
             ok = [it for it in items if it["price"] >= 3000 and not NG.search(it["title"]) and not bad_shop(it["url"]) and it["id"] not in seen]
             ok.sort(key=lambda it: it["price"] + it.get("dom", 0))
-            for it in ok[:2]:
+            n = 0
+            for it in ok:
+                if n >= 2:
+                    break
                 seen.add(it["id"])
-                out.append({"id": it["id"], "url": it["url"], "title": it["title"][:200], "price": it["price"] + it.get("dom", 0),
-                            "photos": it["photos"], "説明": "", "src": src, "検索語": w, "t": time.time()})
+                c = {"id": it["id"], "url": it["url"], "title": it["title"][:200], "price": it["price"] + it.get("dom", 0),
+                     "photos": it["photos"], "説明": "", "src": src, "検索語": w, "t": time.time()}
+                try:   # 写真は商品ページ（Yahoo!）・楽天API から全部集める。3枚未満の品は選ばない（フィギュアの地引網と同じ）
+                    c["photos"] = more_photos(c) or c["photos"]
+                except Exception:
+                    pass
+                if len(c["photos"]) < 3:
+                    st[src].setdefault("写真が足りない", 0); st[src]["写真が足りない"] += 1
+                    continue
+                out.append(c); n += 1
                 st[src]["選んだ"] += 1
             time.sleep(1.1)
-    save_json(os.path.join(D, "候補.json"), out)
+    save_json(QF, out[-1500:])
     save_json(os.path.join(D, "検索の結果.json"), st)
     print(json.dumps(st, ensure_ascii=False))
 

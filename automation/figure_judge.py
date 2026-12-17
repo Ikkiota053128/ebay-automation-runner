@@ -519,6 +519,7 @@ def main():
     live_keys = {m.group(1).strip() for r in read_ledger() if r.get("状態") == "出品中" for m in [re.search(r"FIG:(.+?)\)?\s*$", r.get("メモ") or "")] if m}
     live_keys = {k.rstrip(")") for k in live_keys}
     rows, listed = [], []
+    shop_n = [0]   # この回に出した楽天・Yahoo!ショッピングの品の数
     res, model = [], ""
     for i in range(0, len(cands), BATCH):
         grp = cands[i:i + BATCH]
@@ -646,7 +647,10 @@ def main():
                         else:
                             r.update(結論="GO")
                             app_cap = int(tt.get("出品の上限_1回", 0) or 0) if KIND == "apparel" else 0
-                            if live and KIND == "apparel" and app_cap and len(listed) >= app_cap:
+                            shop_cap = int(tt.get("店の出品の上限_1回", 0) or 0)   # 12/17 16:46 オーナー「はい、いれて！」：楽天・Yahoo!ショッピングはカナリアから
+                            if live and shop_cap and c.get("src") in ("楽天", "Yahoo!ショッピング") and shop_n[0] >= shop_cap:
+                                r.update(結論="GO（後回し）", 理由="この回の楽天・Yahoo!ショッピングの出品の上限（%d品・カナリア）" % shop_cap)
+                            elif live and KIND == "apparel" and app_cap and len(listed) >= app_cap:
                                 r.update(結論="GO（後回し）", 理由="この回の出品の上限（%d品・カナリア）" % app_cap)
                             elif live and (not GOODS or KIND == "apparel"):   # グッズ・ゲーム・トレカはドライランだけ。アパレルは 12/15 19:30 オーナー「はい」で出品の道を足した
                                 tj = timetable("判定と出品") or {}
@@ -680,6 +684,8 @@ def main():
                                                      "関税率": d["duty"], "固定費(円)": 0, "国内送料(円)": d["dom"], "為替": round(d["fx"], 2), "移した日時": "",
                                                      "最後に値段を変えた日時": "", "メモ": "GitHubの判定と出品（%s・%s）FIG:%s" % (NAME, how, key)})
                                         listed.append((sku, lid, title, price))
+                                        if c.get("src") in ("楽天", "Yahoo!ショッピング"):
+                                            shop_n[0] += 1
                                     except (EbayError, RuntimeError, KeyError) as e:
                                         r.update(結論="エラー", 理由=(err_text(e) if isinstance(e, EbayError) else str(e))[:300])
             res.append(r)
