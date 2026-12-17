@@ -49,6 +49,7 @@ Rules:
 - "line": the product line as sold on eBay (Ichiban Kuji, Nendoroid, figma, S.H.Figuarts, Figuarts ZERO, POP UP PARADE, Portrait.Of.Pirates, MASTERLISE, Grandista, DXF, Q posket, G.E.M., Look Up, Banpresto prize figure, scale figure, ...). "" if unknown.
 - "key_character": the single most distinctive English word of the character name as eBay sellers write it (e.g. Luffy, Gojo, Rengoku, Miku). "" if unknown.
 - "prize": the Ichiban Kuji prize letter only (A, B, Last One = "Last One"), else "". "number": Nendoroid/figma number digits only, else "".
+- "kuji_title": for Ichiban Kuji (and other lottery prizes), the subtitle of that lottery in English as eBay sellers write it (e.g. "The Greatest Saiyan", "History of Law", "Emotional Stories", "Infinity Castle"), else "". Only if the title shows it.
 - "official": false if the title suggests unofficial / bootleg / doujin / handmade / overseas copy. "adult": true for adult/R18/cast-off/ero items. "bundle": true for sets/lots/multiple figures.
 - Use only what the title says; do not guess numbers or prizes.
 Items:
@@ -183,6 +184,23 @@ def game_words(g):
     return [w for w in ws if w not in GAME_STOP and w != pk and not re.fullmatch(r"ps\d|psp|vita|sfc|nes|gba|gbc|3ds|nds", w)]
 
 
+# 12/17 19:32 オーナー「はい」（25章⑤）：一番くじは、くじのシリーズ名（THE GREATEST SAIYAN・HISTORY OF LAW など）も競合のタイトルに
+# ある品とだけ比べる（同じ「A賞 ゴジータ」でも別のくじは別の品。禰豆子のラストワン・ゴジータで別のくじと比べていた）
+KUJI_STOP = {"the", "of", "and", "ichiban", "kuji", "prize", "figure", "vol", "ver", "version", "series", "edition", "anime", "with", "from"}
+
+
+def kuji_words(g):
+    return [w for w in re.findall(r"[a-z0-9]{3,}", str(g.get("kuji_title") or "").lower()) if w not in KUJI_STOP]
+
+
+def kuji_ok(t, g):
+    ws = kuji_words(g)
+    if not ws:
+        return True
+    t = t.lower()
+    return sum(1 for w in ws if w in t) >= (len(ws) if len(ws) <= 2 else len(ws) - 1)
+
+
 def must_ok(t, g):
     if not MLIKE and other_item(t, g):
         return False
@@ -245,6 +263,8 @@ def must_ok(t, g):
         if not re.search(r"(prize\s*%s\b|\b%s\s*prize|\b%s賞)" % (p, p, p), t):
             return False
     if g.get("number") and not re.search(r"(#|no\.?\s*|\b)%s\b" % re.escape(g["number"]), t):
+        return False
+    if not kuji_ok(t, g):
         return False
     return bool(g.get("line") or g.get("number")) and bool(g.get("key_character"))
 
@@ -698,6 +718,13 @@ def main():
     keep = {x["id"]: x for x in old}
     keep.update({x["id"]: dict(x, 時刻=jst()) for x in res})
     save_json(OUTP, {"時刻": jst(), "本番": bool(cfg.get("本番")), "モデル": model, "結果": list(keep.values())[-500:]})
+    if KIND == "figure" and not TRY:   # 12/17 19:32：出したフィギュアの英語の見分け（毎日の値段の見直し fig_reprice が同じ見分けで競合を読む）
+        fp_ = os.path.join(ROOT, "data", "フィギュア", "出品の英語.json")
+        mm = load_json(fp_, {}) or {}
+        for x in res:
+            if x.get("SKU") and x["SKU"] not in mm:
+                mm[x["SKU"]] = {"商品名": x["商品名"], "英語": x.get("英語") or {}, "状態": x.get("状態"), "url": x.get("url")}
+        save_json(fp_, mm)
     save_json(os.path.join(D, "判定済み.json"), {k: v for k, v in done.items() if time.time() - v["t"] < 14 * 86400})
     # 12/15 19:20 オーナー「はい」：検索語ごとの成績（判定・GO・出品・見送りの理由）。1週間ごとに入れかえるのに使う。
     try:
