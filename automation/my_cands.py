@@ -16,6 +16,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, timetable, cur_fx, browse_stopped
 import judge
 
+# 12/17 11:46 オーナー「止めたい」：私の候補でも、ポケカなどのトレカ（カード）は探さない・出さない
+CARD = re.compile(r"\bcard\b|pokemon|digimon|yu-?gi-?oh|\bpsa\s?\d|\bholo\b|promo\b", re.I)
+
+
+def is_card(g):
+    return (g.get("言葉") or {}).get("kind") == "card" or bool(CARD.search(g.get("タイトル") or ""))
+
 D = os.path.join(ROOT, "data", "私の候補")
 CFG = load_json(os.path.join(D, "設定.json"), {}) or {}
 SELLERS = CFG.get("セラー") or ["kakerujapan920", "kanaharu_select_japan"]
@@ -244,7 +251,7 @@ def main():
     except Exception as e:
         print("Gemini", str(e)[:150])
     save_json(TP, groups)
-    groups = [g for g in groups if g["出品"]]
+    groups = [g for g in groups if g["出品"] and not is_card(g)]
     # いちばん時間がたった品から（出品日の古い順）。まだ探していない品・前に探してから時間がたった品を先に
     order = sorted(groups, key=lambda g: (g.get("いちばん古い出品日") or "9999", g.get("最後に探した") or ""))
     last = load_json(os.path.join(D, "状態.json"), {}) or {}
@@ -261,7 +268,7 @@ def main():
             return (today - dt.date.fromisoformat(g.get("いちばん古い出品日"))).days
         except Exception:
             return None
-    allg = [g for g in allg0 if g["出品"]]
+    allg = [g for g in allg0 if g["出品"] and not is_card(g)]
     rows = []
     for g in sorted(allg, key=lambda g: (0 if any(x.get("利益の見込み_円", 0) >= 1500 and matches(g, x["商品名"]) for x in g.get("仕入れ候補") or []) else 1, g.get("いちばん古い出品日") or "9999")):
         rows.append({"key": g["key"], "セラー": g["セラー"], "タイトル": g["タイトル"], "状態": g.get("状態"), "競合の出品数": len(g["出品"]),
