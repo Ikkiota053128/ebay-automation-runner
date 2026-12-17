@@ -252,12 +252,12 @@ def main():
             return None
     allg = [g for g in allg0 if g["出品"]]
     rows = []
-    for g in sorted(allg, key=lambda g: (0 if g.get("仕入れ候補") else 1, g.get("いちばん古い出品日") or "9999")):
+    for g in sorted(allg, key=lambda g: (0 if any(x.get("利益の見込み_円", 0) >= 1500 for x in g.get("仕入れ候補") or []) else 1, g.get("いちばん古い出品日") or "9999")):
         rows.append({"key": g["key"], "セラー": g["セラー"], "タイトル": g["タイトル"], "状態": g.get("状態"), "競合の出品数": len(g["出品"]),
                      "競合の値段": [x["値段"] for x in g["出品"]], "競合のURL": [x["url"] for x in g["出品"]],
                      "いちばん古い出品日": g.get("いちばん古い出品日"), "出品からの日数": days(g),
                      "探す言葉": (g.get("言葉") or {}).get("q"), "必ずある言葉": (g.get("言葉") or {}).get("must"),
-                     "売るときの値段の目安_ドル": g.get("売るときの値段の目安_ドル"), "仕入れ候補": g.get("仕入れ候補") or [], "いちばん安い仕入れ先": g.get("いちばん安い仕入れ先"),
+                     "売るときの値段の目安_ドル": g.get("売るときの値段の目安_ドル"), "仕入れ候補": [x for x in (g.get("仕入れ候補") or []) if x.get("利益の見込み_円", 0) >= 1500 and x.get("利益率", 0) >= 0.05], "いちばん安い仕入れ先": g.get("いちばん安い仕入れ先"),
                      "最後に探した": g.get("最後に探した")})
     save_json(OUTP, {"時刻": jst(), "品": rows})
     msg = "【私の候補】%s 探した %d品・仕入れ先が見つかった %d品（候補のある品の合計 %d）" % (
