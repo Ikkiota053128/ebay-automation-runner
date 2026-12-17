@@ -27,7 +27,7 @@ T_END = time.time() + 60 * float(tt.get("時間の上限_分", 20))
 GAP = tt.get("ページの間_秒") or [10, 16]
 H = {"X-EBAY-C-MARKETPLACE-ID": "EBAY_US", "X-EBAY-C-ENDUSERCTX": "contextualLocation=country=US,zip=10001"}
 NG = re.compile(r"オリパ|まとめ|引退|大量|ストレージ|スリーブのみ|ローダーのみ|プレイマット|デッキケース|空箱|箱のみ|ジャンク|難あり|訳あり|"
-                r"傷あり|折れ|破れ|非公式|コピー|プロキシ|レプリカ|海外版|海賊版|同人|セット売り|\d+枚セット|\d+点セット|まとめ売り|おまとめ|専用", re.I)
+                r"傷あり|折れ|破れ|状態難|状態悪|のみ|中身|箱無し|箱なし|台座|パーツ|非公式|コピー|プロキシ|レプリカ|海外版|海賊版|同人|セット売り|\d+枚セット|\d+点セット|まとめ売り|おまとめ|専用", re.I)
 GRADED = re.compile(r"PSA|BGS|ARS|CGC|鑑定", re.I)
 
 
@@ -208,11 +208,14 @@ def search(groups, out):
                 pr, rate = judge.profit(sell, d) if sell > 0 else (0, 0)
                 ok.append(dict(x, 利益の見込み_円=pr, 利益率=round(rate, 3)))
             ok.sort(key=lambda x: x["値段"])
-            g["仕入れ候補"] = ok[:3]
+            # 利益の下限（5%・1,500円）に届く品だけを候補にする。届かないときは、いちばん安い品を「参考」に残す
+            good = [x for x in ok if x["利益の見込み_円"] >= 1500 and x["利益率"] >= 0.05]
+            g["仕入れ候補"] = good[:3]
+            g["いちばん安い仕入れ先"] = ok[0] if ok else None
             g["最後に探した"] = jst()
             g["売るときの値段の目安_ドル"] = sell
             g["送料の見込み_円"] = ship
-            if ok:
+            if good:
                 out["見つけた"] += 1
             print("探した", g["タイトル"][:50], "→", len(found), "件中", len(ok), "件")
             time.sleep(random.uniform(*GAP))
@@ -254,7 +257,7 @@ def main():
                      "競合の値段": [x["値段"] for x in g["出品"]], "競合のURL": [x["url"] for x in g["出品"]],
                      "いちばん古い出品日": g.get("いちばん古い出品日"), "出品からの日数": days(g),
                      "探す言葉": (g.get("言葉") or {}).get("q"), "必ずある言葉": (g.get("言葉") or {}).get("must"),
-                     "売るときの値段の目安_ドル": g.get("売るときの値段の目安_ドル"), "仕入れ候補": g.get("仕入れ候補") or [],
+                     "売るときの値段の目安_ドル": g.get("売るときの値段の目安_ドル"), "仕入れ候補": g.get("仕入れ候補") or [], "いちばん安い仕入れ先": g.get("いちばん安い仕入れ先"),
                      "最後に探した": g.get("最後に探した")})
     save_json(OUTP, {"時刻": jst(), "品": rows})
     msg = "【私の候補】%s 探した %d品・仕入れ先が見つかった %d品（候補のある品の合計 %d）" % (
