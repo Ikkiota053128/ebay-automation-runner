@@ -119,6 +119,16 @@ def main():
             new, how = fp, "利益の下限（2番目 $%.2f ＋10%%以内）" % L2
         else:
             x.update(結果="最安−$1 も2番目の＋10%%にも届かない（変えない・最安 $%.2f／フロアの合計 $%.2f）" % (L, fp + sc)); res.append(x); continue
+        if (m.get("状態") or "中古") != "新品":   # 12/17 19:48：中古は同じ品の新品の最安（送料込み）−$1 より高くしない
+            nm = f.new_min(eb, m["英語"], me, my_ids)
+            x["新品の最安"] = nm
+            if nm:
+                capi = round(nm - 1 - sc, 2)
+                if new > capi:
+                    if fp <= capi:
+                        new, how = capi, how + "→新品の最安 $%.2f −$1 まで" % nm
+                    else:
+                        x.update(結果="新品の最安 $%.2f より安くできない（変えない・利益の下限の合計 $%.2f）" % (nm, fp + sc)); res.append(x); continue
         x.update(新しい値段=new, 決め方=how)
         if abs(new - cur) < 0.01:
             x["結果"] = "そのまま"; res.append(x); continue

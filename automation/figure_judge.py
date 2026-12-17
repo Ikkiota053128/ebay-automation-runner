@@ -362,6 +362,27 @@ def loose_q(g):
     return q if len(q) >= 8 else g.get("query", "")
 
 
+def new_min(eb, g, me, my_ids):
+    """12/17 19:48 オーナー「はい」：同じ品の新品のいちばん安い値段（送料込み）。中古はこれより高くしない。見つからなければ None"""
+    try:
+        items = eb.browse(loose_q(g), "buyingOptions:{FIXED_PRICE},conditionIds:{1000|1500}")
+    except Exception:
+        return None
+    best = None
+    for it in items:
+        t = it.get("title", "")
+        if (it.get("seller") or {}).get("username", "").lower() == me or str(it.get("legacyItemId", "")) in my_ids:
+            continue
+        if BAD_EN.search(t) or JUNK.search(t) or not must_ok(t, g):
+            continue
+        p = float((it.get("price") or {}).get("value") or 0)
+        so = it.get("shippingOptions") or []
+        sh = float(so[0]["shippingCost"].get("value") or 0) if so and so[0].get("shippingCost") else 0.0
+        if p and (best is None or p + sh < best):
+            best = round(p + sh, 2)
+    return best
+
+
 def fig_key(g):
     return "|".join(x.lower() for x in (g.get("line", ""), g.get("number", ""), g.get("series", ""), g.get("key_character", ""), g.get("prize", "")))
 
@@ -675,6 +696,16 @@ def main():
                     r.update(結論="見送り", 理由="送料が出せない大きさ")
                 else:
                     price, how, fp = judge.quote([x[0] for x in comps], d, qs)
+                    if price is not None and KIND == "figure" and cond >= 3000:   # 12/17 19:48：中古は同じ品の新品の最安（送料込み）−$1 より高くしない
+                        nm = new_min(eb, g, me, my_ids)
+                        if nm:
+                            r["新品の最安"] = nm
+                            capn = round(nm - 1, 2)
+                            if price > capn:
+                                if fp and fp <= capn:
+                                    price, how = capn, how + "→新品の最安 $%.2f −$1 まで" % nm
+                                else:
+                                    price, how = None, "見送り：新品の最安 $%.2f より安くできない（利益の下限 $%.2f）" % (nm, fp or 0)
                     r.update(値段=price, 値段の決め方=how, フロア=fp)
                     if price is None:
                         r.update(結論="見送り", 理由=how)
