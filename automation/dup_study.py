@@ -9,7 +9,7 @@ from common import ROOT, Ebay, EbayError, err_text, jst, save_json, browse_stopp
 
 ITEM = os.environ.get("DUP_ITEM", "287788512763")
 H = {"X-EBAY-C-MARKETPLACE-ID": "EBAY_US", "X-EBAY-C-ENDUSERCTX": "contextualLocation=country=US,zip=10001"}
-CATS = ["183454", "2536", "183050", "261328", "1", "220", "11116", "625", "293", "1249", "267", "11450", "550", "45100"]
+CATS = ["20081", "550", "2984", "267", "12576", "625", "15032", "11450", "11116", "1", "58058", "293", "14339", "237", "11232", "45100", "99", "172008", "26395", "11700", "281", "11233", "619", "1281", "870", "316", "888", "64482", "260", "1305", "220", "3252", "1249", "6000", "183454", "2536", "261328"]   # 12/17 09:55「全ての出品確認して！」：eBay の大きいカテゴリを全部
 
 
 def get(eb, path):
@@ -47,7 +47,7 @@ def main():
     print("セラー", seller, "fb", (it.get("seller") or {}).get("feedbackScore"))
     seen, items = set(), []
     for c in CATS:
-        for off in range(0, 10000, 200):
+        for off in range(0, 9800, 200):
             prm = {"category_ids": c, "filter": "sellers:{%s}" % seller, "limit": 200, "offset": off}
             try:
                 j = get(eb, "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode(prm))
