@@ -12,7 +12,7 @@ FX = float((settings().get("値付けの式_第5章") or {}).get("為替_円per�
 # 12/14 21:48 オーナー「フィギュアもいいけど、小さくて軽いアニメ系も自動リサーチして」：KIND=goods でアニメの小さいグッズを探す
 KIND = os.environ.get("KIND") or "figure"
 GOODS = KIND != "figure"   # 12/14 21:48 グッズ・12/15 06:51 オーナー「これらも全てリサーチに入れて」：ゲーム・トレカも
-NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ", "apparel": "アパレル"}.get(KIND, "フィギュア")
+NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ", "apparel": "アパレル", "toy": "おもちゃと本"}.get(KIND, "フィギュア")
 tt = timetable(NAME + "の地引網") or {}
 if tt.get("実行") is False:
     print("止めている"); sys.exit(0)
@@ -51,6 +51,8 @@ def kind_bad(t):
         return GAMEBAD.search(t)
     if KIND == "card":
         return CARDBAD.search(t)
+    if KIND == "toy":   # 12/17 12:11：おもちゃと本。中身のないもの・大きい品・まとめ売りは外す
+        return re.search(r"箱のみ|空箱|説明書のみ|パーツのみ|部品のみ|ジャンク|大量|まとめ売り|ドールハウス|等身大|ポスター", t)
     return None
 
 
@@ -197,7 +199,7 @@ with sync_playwright() as p:
                 ph = more_photos({"url": it["url"], "title": it["title"], "photos": []})
                 if not zid or len(ph) < 3:
                     continue
-                cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:"}.get(KIND, "fg:") + zid.group(1)
+                cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:", "toy": "ty:"}.get(KIND, "fg:") + zid.group(1)
                 q[cid] = {"id": cid, "title": it["title"], "price": it["price"], "url": it["url"], "photos": ph[:24],
                           "dom": 0 if re.search(r"送料込み|送料無料|出品者負担", yt) else int(tt.get("送料別の国内送料_円", 1000)),
                           "説明": re.sub(r"\s+", " ", yt)[:1500], "src": "Yahoo!フリマ", "検索語": kw, "t": time.time()}
@@ -232,7 +234,7 @@ with sync_playwright() as p:
                     ph.append(u)
             if len(ph) < 3:
                 continue
-            cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:"}.get(KIND, "fg:") + "rm" + it["url"].rsplit("/", 1)[-1]
+            cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:", "toy": "ty:"}.get(KIND, "fg:") + "rm" + it["url"].rsplit("/", 1)[-1]
             q[cid] = {"id": cid, "title": name, "price": it["price"], "url": it["url"], "photos": ph[:24],
                       "dom": 0 if "送料込" in t else int(tt.get("送料別の国内送料_円", 1000)), "説明": desc,
                       "src": "ラクマ", "検索語": kw, "t": time.time()}
@@ -258,7 +260,7 @@ with sync_playwright() as p:
                 photos.append(u)
         if len(photos) < 3:
             continue
-        cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:"}.get(KIND, "fg:") + mid.group(1)
+        cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:", "toy": "ty:"}.get(KIND, "fg:") + mid.group(1)
         q[cid] = {"id": cid, "title": name, "price": it["price"], "url": "https://jp.mercari.com/item/" + mid.group(1), "photos": photos[:24],
                   "dom": 0 if re.search(r"送料込み|送料無料", t) else int(tt.get("送料別の国内送料_円", 1000)), "説明": desc,
                   "src": "メルカリ", "検索語": kw, "t": time.time()}

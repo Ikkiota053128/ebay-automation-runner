@@ -17,9 +17,12 @@ from ai_fill import gemini
 # 12/14 21:48 オーナー「小さくて軽いアニメ系も自動リサーチして」：KIND=goods でアニメの小さいグッズを判定する（はじめはドライランだけ）
 KIND = os.environ.get("KIND") or "figure"
 GOODS = KIND != "figure"   # グッズ・ゲーム・トレカは、出品の道を作るまでドライランだけ（12/15 06:51 オーナー「これらも全てリサーチに入れて」）
-NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ", "apparel": "アパレル", "manual": "手動の型番なし"}.get(KIND, "フィギュア")
+NAME = {"goods": "アニメグッズ", "game": "ゲーム", "card": "トレカ", "apparel": "アパレル", "manual": "手動の型番なし", "toy": "おもちゃと本"}.get(KIND, "フィギュア")
 # 12/15 09:02 オーナー「はい」：手動で送った品のうち型番が読めない品（CD・本・服・グッズなど）は、Gemini で英語の名前にして同じ品と比べて出す
 MANUAL = KIND == "manual"
+# 12/17 12:11 オーナー「おもちゃの道を作る」「本・画集も探す」：KIND=toy（戦隊の DX おもちゃ・プラレール・本・画集）は、手動の型番なしと同じ見分け
+# （Gemini の key_terms が全部タイトルにある品を同じ品・カテゴリは同じ品の競合から）。値付けは教科書どおり（見送りの線あり）。はじめはドライラン
+MLIKE = MANUAL or KIND == "toy"
 D = os.path.join(ROOT, "data", "手動", "型番なし") if MANUAL else os.path.join(ROOT, "data", NAME)
 tt = timetable(NAME + "の判定") or {}
 cfg = load_json(os.path.join(D, "判定.json"), {"本番": False})
@@ -87,7 +90,7 @@ Rules:
 - Use only what the title says.
 Items:
 """
-elif MANUAL:
+elif MLIKE:
     BAD_EN = re.compile(r"bootleg|knock ?off|replica|fake|counterfeit|unofficial|proxy|nsfw|18\+|r18", re.I)
     PROMPT = """You convert Japanese marketplace listing titles (any kind of item: music CDs, records, books, clothing, toys, goods, electronics...) into eBay US search keys.
 For each item (### <id>), answer ONE line of JSON only, in the same order, like:
@@ -174,7 +177,7 @@ def game_words(g):
 
 
 def must_ok(t, g):
-    if not MANUAL and other_item(t, g):
+    if not MLIKE and other_item(t, g):
         return False
     if KIND == "game":
         own = " ".join(str(g.get(k) or "") for k in ("name_en", "query", "key_character")).lower()
@@ -186,7 +189,7 @@ def must_ok(t, g):
         if gw and sum(1 for w in gw if w in t.lower()) < max(1, min(len(gw), 3) - (1 if len(gw) >= 4 else 0)):
             return False   # タイトルを見分ける言葉がそろわない品は別のソフト
     t = t.lower()
-    if MANUAL:   # 手動の型番なし：Gemini が出した「同じ品なら必ずタイトルにある言葉」（1〜3語）が全部あれば同じ品
+    if MLIKE:   # 手動の型番なし：Gemini が出した「同じ品なら必ずタイトルにある言葉」（1〜3語）が全部あれば同じ品
         ks = [k.lower() for k in (g.get("key_terms") or []) if str(k).strip()][:3]
         return bool(ks) and all(k in t for k in ks)
     if KIND == "apparel":   # アパレル：ブランドと服の種類（＋デザインの言葉があればそれも）がタイトルにあれば同じ品
@@ -245,7 +248,7 @@ FIG_SMALL = re.compile(r"noodle stopper|ぬーどるストッパー|s\.h\.figuar
 
 def size_of(c, g):
     t = (c["title"] or "") + " " + (g.get("line") or "")
-    if MANUAL:   # 手動の型番なし：大きさの区分で箱と重さ（付属品は judge.acc_pack で足す・23章）
+    if MLIKE:   # 手動の型番なし・おもちゃと本：大きさの区分で箱と重さ（付属品は judge.acc_pack で足す・23章）
         w, box = {"small": (400, "22x16x5"), "large": (2500, "45x35x25")}.get((g.get("size_class") or "").lower(), (1000, "30x25x12"))
         try:
             w, box, _ = judge.acc_pack(w, box, c.get("title", "") + " " + (c.get("説明") or "")[:1500])
@@ -317,7 +320,7 @@ def next_sku():
     d = load_json(p, {"n": 0})
     d["n"] = int(d["n"]) + 1
     save_json(p, d)
-    return ("GMN-%06d" if MANUAL else "GAP-%06d" if KIND == "apparel" else "GFG-%06d") % d["n"]
+    return ("GMN-%06d" if MANUAL else "GTY-%06d" if KIND == "toy" else "GAP-%06d" if KIND == "apparel" else "GFG-%06d") % d["n"]
 
 
 def esc(x):
@@ -524,9 +527,9 @@ def main():
                 r.update(結論="あとで", 理由="Gemini の答えに無かった"); res.append(r); continue
             if g.get("official") is False or g.get("adult") or g.get("bundle"):
                 r.update(結論="見送り", 理由="非公式・成人向け・まとめ売りの疑い（Gemini）")
-            elif MANUAL and not (g.get("query") and g.get("key_terms")):
+            elif MLIKE and not (g.get("query") and g.get("key_terms")):
                 r.update(結論="見送り", 理由="英語の名前が作れない（同じ品と比べられない）")
-            elif not MANUAL and not (g.get("query") and (g.get("key_character") or KIND == "apparel") and ({"card": g.get("number"), "game": g.get("platform_key"), "apparel": g.get("brand_key")}.get(KIND, g.get("type_key")) if GOODS else (g.get("line") or g.get("number")))):
+            elif not MLIKE and not (g.get("query") and (g.get("key_character") or KIND == "apparel") and ({"card": g.get("number"), "game": g.get("platform_key"), "apparel": g.get("brand_key")}.get(KIND, g.get("type_key")) if GOODS else (g.get("line") or g.get("number")))):
                 r.update(結論="見送り", 理由="シリーズかキャラクターが読めない（同じ品と比べられない）")
             else:
                 cond = judge.cond_of(c["title"]) or 3000
