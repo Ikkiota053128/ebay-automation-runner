@@ -17,7 +17,11 @@ tt = timetable(NAME + "の地引網") or {}
 if tt.get("実行") is False:
     print("止めている"); sys.exit(0)
 D = os.path.join(ROOT, "data", NAME)
-SP, QP = os.path.join(D, "状態.json"), os.path.join(D, "候補.json")
+# 12/17 14:54 オーナー「フィギュアの地引網を、もっと頻繁に回す　ここもっとふやして！」：言葉を SHARD（例 1/3）で分け、別のマシンで同時に回す。
+# 2本目からは自分の状態・候補のファイル（状態_2.json・候補_2.json …）に書く（同じファイルを同時に書かない）。判定は候補*.json を全部読む。
+SHARD_I, SHARD_N = [int(x) for x in (os.environ.get("SHARD") or "0/1").split("/")]
+SUF = "" if SHARD_I == 0 else "_%d" % (SHARD_I + 1)
+SP, QP = os.path.join(D, "状態%s.json" % SUF), os.path.join(D, "候補%s.json" % SUF)
 WORDS = load_json(os.path.join(D, "検索語.json"), [])
 # 出さない品（eBay の決まり：偽物・非公式品は出品禁止、成人向けは制限。返品の元になるジャンク・破損・まとめ売り）
 NG = re.compile(r"非公式|互換|海外版|海外製|中国製|ノーブランド|模造|コピー|レプリカ|リペイント|改造|カスタム|ガレージキット|ガレキ|同人|手作り|ハンドメイド|"
@@ -59,6 +63,11 @@ def kind_bad(t):
 st = load_json(SP, {"i": 0, "見た": {}})
 n = int(tt.get("1回の検索語_件", 8))
 gap = tt.get("品の間_秒", [10, 16])
+# 12/17 14:54 速さを前の回の結果で変える（止められなければ0.85倍・最短 品の間の最短_秒、止められたら1.5倍・最長 [30,50]）。12/10 20:27 のメルカリの地引網と同じ
+_SPP = os.path.join(D, "速さ%s.json" % SUF)
+_sp = load_json(_SPP, {}) or {}
+if _sp.get("品の間_秒"):
+    gap = _sp["品の間_秒"]
 pick_max = int(tt.get("1回に選ぶ上限_件", 20))
 low = int(tt.get("仕入れの下限_円", 3000))
 T_END = time.time() + 60 * float(tt.get("時間の上限_分", 22))
@@ -82,6 +91,8 @@ if tt.get("売れた語だけ", True):
     _rest = set(((load_json(os.path.join(D, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())
     _all = [w for w in (_pri.get("語") or []) if w not in _rest] if (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-%d %H:%M") else []
     if _all:
+        _p0 = int(st.get("pi2", 0)) % len(_all)
+        _all = [w for _k, w in enumerate(_all) if _k % SHARD_N == SHARD_I] or _all
         _p0 = int(st.get("pi2", 0)) % len(_all)
         todo = (_all[_p0:] + _all[:_p0])[:n]
         st["pi2"] = (_p0 + len(todo)) % len(_all)
@@ -271,8 +282,14 @@ with sync_playwright() as p:
 st["見た"] = dict(list(st["見た"].items())[-8000:])
 save_json(SP, st)
 save_json(QP, sorted(q.values(), key=lambda c: -c["t"])[: int(tt.get("候補の上限_件", 1000))])
-save_json(os.path.join(D, "最後.json"), out)
-msg = "【" + NAME + "の地引網】%s 検索 %d回・一覧 %d品・候補に %d品（候補の合計 %d）" % (jst(), out["検索"], out["一覧の品"], len(out["選んだ"]), len(q))
+save_json(os.path.join(D, "最後%s.json" % SUF), out)
+_mn = tt.get("品の間の最短_秒", [5, 9])
+if out["止めた"]:
+    _g = [min(30.0, float(gap[0]) * 1.5), min(50.0, float(gap[1]) * 1.5)]
+else:
+    _g = [max(float(_mn[0]), float(gap[0]) * 0.85), max(float(_mn[1]), float(gap[1]) * 0.85)]
+save_json(_SPP, {"時刻": jst(), "品の間_秒": [round(_g[0], 1), round(_g[1], 1)], "前の回": "止められた" if out["止めた"] else "ふつう"})
+msg = "【" + NAME + "の地引網" + ("（%d/%d）" % (SHARD_I + 1, SHARD_N) if SHARD_N > 1 else "") + "】%s 検索 %d回・一覧 %d品・候補に %d品（候補の合計 %d）" % (jst(), out["検索"], out["一覧の品"], len(out["選んだ"]), len(q))
 if len(SRCS) > 1:
     import collections as _c
     msg += "\n仕入れ先ごとの候補：" + "・".join("%s %d" % kv for kv in _c.Counter(x.get("仕入れ先", "メルカリ") for x in out["選んだ"]).items())

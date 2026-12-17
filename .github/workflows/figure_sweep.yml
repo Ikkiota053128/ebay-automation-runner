@@ -28,6 +28,7 @@ jobs:
       - name: フィギュアの地引網
         env:
           LEDGER_ROOT: ${{ github.workspace }}/data_repo
+          SHARD: "0/3"
           LEDGER_JOURNAL: ${{ runner.temp }}/ledger_journal.json
           EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}

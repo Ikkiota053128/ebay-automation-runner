@@ -486,7 +486,13 @@ def main():
     my_ids = {r.get("eBayの出品ID") for r in read_ledger()}
     st_tbl = load_json(os.path.join(ROOT, "data", "判定", "送料表.json"), {}).get("FedEx") or {}
     done = load_json(os.path.join(D, "判定済み.json"), {})
-    cands = [c for c in load_json(os.path.join(D, "候補.json"), []) if c["id"] not in done]
+    import glob as _glob  # 12/17 14:54 地引網を何本かで同時に回すので、候補.json・候補_2.json … を全部読む（同じ品は1回）
+    _cs = {}
+    for _f in sorted(_glob.glob(os.path.join(D, "候補*.json"))):
+        for c in load_json(_f, []) or []:
+            if c.get("id") and c["id"] not in done and c["id"] not in _cs:
+                _cs[c["id"]] = c
+    cands = sorted(_cs.values(), key=lambda c: -c.get("t", 0))
     # 12/17 11:27 オーナー「勝手に推測して、売れそうな型番自動リサーチ禁止！」：オーナーが送った売れた品の言葉で見つけた候補だけ判定する（手動の品は別）
     if not MANUAL and (tt.get("売れた語だけ", True)):
         _sw = set((load_json(os.path.join(D, "売れた検索語.json"), {}) or {}).get("語") or [])
