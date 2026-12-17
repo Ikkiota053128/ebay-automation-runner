@@ -28,8 +28,17 @@ def main():
     done = load_json(os.path.join(D, "判定済み.json"), {}) or {}
     old = [c for c in (load_json(QF, []) or []) if c.get("id") not in done and time.time() - c.get("t", 0) < 3 * 86400]
     out, seen = old, {c["id"] for c in old} | set(done)
-    st = {"語": len(sw), "楽天": {"見た": 0, "選んだ": 0, "エラー": 0}, "Yahoo!ショッピング": {"見た": 0, "選んだ": 0, "エラー": 0}}
-    for w in sw:
+    st = {"語": len(sw), "この回に見た語": 0, "楽天": {"見た": 0, "選んだ": 0, "エラー": 0}, "Yahoo!ショッピング": {"見た": 0, "選んだ": 0, "エラー": 0}}
+    # 12/17 17:20：1回目は写真集めで45分を超えた（集めた品が保存されずに消えた）。1回は11分まで・語ごとに保存・次の回は続きの語から
+    stp = os.path.join(D, "状態_店.json")
+    pos = int((load_json(stp, {}) or {}).get("次", 0)) if OUT != "店の試し" else 0
+    t0, lim = time.time(), float(os.environ.get("TIME_MIN", "11")) * 60
+    order = sw[pos % max(1, len(sw)):] + sw[:pos % max(1, len(sw))]
+    nd = 0
+    for w in order:
+        if OUT != "店の試し" and time.time() - t0 > lim:
+            break
+        nd += 1
         m = {"maker": "", "model": w, "cap": 0}
         for src, fn, key in (("楽天", rakuten, rk), ("Yahoo!ショッピング", yahoo, ya)):
             try:
@@ -58,8 +67,12 @@ def main():
                 out.append(c); n += 1
                 st[src]["選んだ"] += 1
             time.sleep(1.1)
+        if OUT != "店の試し":
+            save_json(QF, out[-1500:])
+            save_json(stp, {"次": (pos + nd) % max(1, len(sw)), "時刻": time.strftime("%Y-%m-%d %H:%M")})
+    st["この回に見た語"] = nd
     save_json(QF, out[-1500:])
-    save_json(os.path.join(D, "検索の結果.json"), st)
+    save_json(os.path.join(D, "検索の結果_店.json" if OUT != "店の試し" else "検索の結果.json"), st)
     print(json.dumps(st, ensure_ascii=False))
 
 
