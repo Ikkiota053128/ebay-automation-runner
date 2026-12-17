@@ -127,9 +127,20 @@ def matches(g, title):
     a = g.get("言葉") or {}
     t = nz(title)
     must = [nz(m) for m in (a.get("must") or []) if m and len(nz(m)) >= 3]
-    if must:
-        if not all(m in t for m in must):
+    for m in must:
+        if re.fullmatch(r"\d+", m):   # 数字だけ（No.249 など）：前後に数字や / が続かないこと（145/165 を 145 と読まない）
+            if not re.search(r"(?<![\d/])0*%s(?![\d/])" % m.lstrip("0"), t):
+                return False
+        elif m not in t:
             return False
+    # 名前（探す言葉の最初の言葉）も必ずタイトルにある
+    ws = [nz(w) for w in (a.get("q") or "").split() if len(nz(w)) >= 2]
+    if ws and ws[0] not in t:
+        return False
+    if (a.get("kind") or "card") == "card" and not re.search(r"カード|ポケカ|プロモ|PROMO|ホロ|旧裏|デジカ|トレカ", t):
+        return False   # カードの品は、カードの品だけ（ぬいぐるみ・フィギュアなどを外す）
+    if re.search(r"セット", title) and not re.search(r"\bset\b|\b\d\s?pcs\b", g["タイトル"], re.I):
+        return False   # セットの品は、自分の品もセットのときだけ
     else:
         ws = [nz(w) for w in (a.get("q") or "").split() if len(w) >= 2]
         if not ws or not all(w in t for w in ws):
@@ -252,12 +263,12 @@ def main():
             return None
     allg = [g for g in allg0 if g["出品"]]
     rows = []
-    for g in sorted(allg, key=lambda g: (0 if any(x.get("利益の見込み_円", 0) >= 1500 for x in g.get("仕入れ候補") or []) else 1, g.get("いちばん古い出品日") or "9999")):
+    for g in sorted(allg, key=lambda g: (0 if any(x.get("利益の見込み_円", 0) >= 1500 and matches(g, x["商品名"]) for x in g.get("仕入れ候補") or []) else 1, g.get("いちばん古い出品日") or "9999")):
         rows.append({"key": g["key"], "セラー": g["セラー"], "タイトル": g["タイトル"], "状態": g.get("状態"), "競合の出品数": len(g["出品"]),
                      "競合の値段": [x["値段"] for x in g["出品"]], "競合のURL": [x["url"] for x in g["出品"]],
                      "いちばん古い出品日": g.get("いちばん古い出品日"), "出品からの日数": days(g),
                      "探す言葉": (g.get("言葉") or {}).get("q"), "必ずある言葉": (g.get("言葉") or {}).get("must"),
-                     "売るときの値段の目安_ドル": g.get("売るときの値段の目安_ドル"), "仕入れ候補": [x for x in (g.get("仕入れ候補") or []) if x.get("利益の見込み_円", 0) >= 1500 and x.get("利益率", 0) >= 0.05], "いちばん安い仕入れ先": g.get("いちばん安い仕入れ先"),
+                     "売るときの値段の目安_ドル": g.get("売るときの値段の目安_ドル"), "仕入れ候補": [x for x in (g.get("仕入れ候補") or []) if x.get("利益の見込み_円", 0) >= 1500 and x.get("利益率", 0) >= 0.05 and matches(g, x["商品名"])], "いちばん安い仕入れ先": g.get("いちばん安い仕入れ先"),
                      "最後に探した": g.get("最後に探した")})
     save_json(OUTP, {"時刻": jst(), "品": rows})
     msg = "【私の候補】%s 探した %d品・仕入れ先が見つかった %d品（候補のある品の合計 %d）" % (
