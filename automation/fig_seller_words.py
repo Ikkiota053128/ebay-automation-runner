@@ -60,7 +60,10 @@ def main():
     have = have.get("語", []) if isinstance(have, dict) else have
     sold = (load_json(os.path.join(D, "売れた検索語.json"), {}) or {}).get("語") or []
     rest = set(((load_json(os.path.join(D, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())
-    seen_w = set(have) | set(sold) | rest
+    # 12/17 18:37 オーナー「新しく見つけた言葉、新しく見つけた型番は毎日私におくって！自動で追加しないで！」：
+    # 前に送った言葉は送らない（新しく見つけた言葉だけ）。足すのはオーナーが Terapeak で確かめて言ったときだけ
+    sent = set(cfg.get("送った言葉") or [])
+    seen_w = set(have) | set(sold) | rest | sent
     out = {"時刻": jst(), "本番": live, "セラー": {}, "案": [], "見送り": {}}
 
     def skip(k):
@@ -118,6 +121,9 @@ def main():
             skip("eBay の即決が3件未満"); continue
         c["eBayの即決"] = tot
         out["案"].append(c)
+    live = False   # 12/17 18:37 オーナー「自動で追加しないで！」：いつも案を送るだけ
+    cfg["送った言葉"] = sorted(sent | {c["言葉"] for c in out["案"]})
+    save_json(CFG, cfg)
     if live and out["案"]:
         new = have + [c["言葉"] for c in out["案"]]
         save_json(os.path.join(D, "検索語.json"), new)
@@ -125,9 +131,9 @@ def main():
         cfg["最後に足した"] = jst()
         save_json(CFG, cfg)
     save_json(OUTP, out)
-    msg = "【お手本セラーの言葉%s】%s\nセラー：%s\n%s %d語：%s" % (
-        "" if live else "・ドライラン", jst(), "・".join("%s %d品" % kv for kv in out["セラー"].items()),
-        "足した" if live else "足す案", len(out["案"]), "、".join(c["言葉"] for c in out["案"][:40]))
+    msg = "【新しく見つけた言葉】%s（自動では足していません）\nお手本セラー：%s\n新しい言葉 %d語。Terapeak では英語の言葉で調べてください：\n%s" % (
+        jst(), "・".join("%s %d品" % kv for kv in out["セラー"].items()), len(out["案"]),
+        "\n".join("%d. %s ／ %s" % (i, c["言葉"], c["英語"]) for i, c in enumerate(out["案"], 1)) or "（なし）")
     print(msg)
     print(json.dumps(out["見送り"], ensure_ascii=False))
     notify(msg)
