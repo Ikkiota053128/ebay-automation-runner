@@ -59,7 +59,7 @@ def set_price(eb, r, cfg, price, fp):
 
 def main():
     cfg = settings()
-    tt = timetable().get("フィギュアの値段の見直し", {})
+    tt = timetable("フィギュアの値段の見直し")
     live_mode = bool(tt.get("本番"))
     cap = int(tt.get("1回に値段を変える上限_件", 60))
     maxdrop = float(tt.get("1回の値下げの上限_割合", 0.3))
