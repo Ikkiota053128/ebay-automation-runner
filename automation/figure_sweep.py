@@ -73,6 +73,17 @@ if _pw and (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-
     head = (_pw[p0:] + _pw[:p0])[:k]
     st["pi"] = (p0 + k) % len(_pw)
     todo = head + [w for w in todo if w not in head][: max(0, n - len(head))]
+# 12/17 11:27 オーナー「今日からテラピーク30日で2個以上売れた商品をおくるから、売れる型番、商品名で自動リサーチして！関係ないものは自動リサーチしないで！
+# 勝手に推測して、売れそうな型番自動リサーチ禁止！」：探すのはオーナーが送った売れた品の言葉（売れた検索語.json・期限の中）だけ。ふだんの検索語.json は使わない
+if tt.get("売れた語だけ", True):
+    _all = [w for w in (_pri.get("語") or [])] if (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-%d %H:%M") else []
+    if _all:
+        _p0 = int(st.get("pi2", 0)) % len(_all)
+        todo = (_all[_p0:] + _all[:_p0])[:n]
+        st["pi2"] = (_p0 + len(todo)) % len(_all)
+    else:
+        todo = []
+        print("オーナーの売れた語が無い（または期限切れ）ので探さない")
 q = {c["id"]: c for c in load_json(QP, []) if time.time() - c.get("t", 0) < 3 * 86400}
 out = {"時刻": jst(), "検索": 0, "一覧の品": 0, "選んだ": [], "止めた": "", "外した": {}}
 
