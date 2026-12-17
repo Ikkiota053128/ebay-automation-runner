@@ -21,7 +21,7 @@ MAP = os.path.join(ROOT, "data", "フィギュア", "出品の英語.json")
 
 def comps_now(eb, g, cond_used, me, my_ids):
     filt = "buyingOptions:{FIXED_PRICE},conditionIds:{%s}" % ("3000|4000|5000|6000" if cond_used else "1000|1500")
-    items = eb.browse(g["query"], filt)
+    items = eb.browse(f.loose_q(g), filt)
     comps = []
     for it in items:
         t = it.get("title", "")

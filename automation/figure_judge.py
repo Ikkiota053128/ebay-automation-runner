@@ -338,6 +338,30 @@ def duty_free(g):   # 12/15 10:21 の決めごと（ゲームソフト・漫画�
     return False
 
 
+def _cw(g):
+    return {w for w in re.findall(r"[a-z0-9]{3,}", (str(g.get("character") or "") + " " + str(g.get("key_character") or "")).lower())}
+
+
+def same_fig(a, b):
+    """12/17 19:36（25章⑤・AIのまちがい）：同じフィギュアの見分け。印（FIG:）はキャラクターの1語（Toru と Hagakure）がちがうと別の品になり、
+    葉隠透の C賞を2品出していた。シリーズ・ライン・賞・番号が同じで、キャラクターの言葉が1つでも重なれば同じ品"""
+    lo = lambda g, k: str(g.get(k) or "").lower().strip()
+    if any(lo(a, k) != lo(b, k) for k in ("line", "series", "prize", "number")):
+        return False
+    if lo(a, "kuji_title") and lo(b, "kuji_title") and lo(a, "kuji_title") != lo(b, "kuji_title"):
+        return False
+    return bool(_cw(a) & _cw(b))
+
+
+def loose_q(g):
+    """12/17 19:36：検索の言葉は、ライン・作品・キャラクター・賞・番号・くじのシリーズ名だけ（MASTERLISE・figure などの言葉を入れると、
+    その言葉の無い安い同じ品が検索に出ず、最安を見落としていた）"""
+    ps = [g.get("line"), g.get("series"), g.get("character") or g.get("key_character"), ("%s Prize" % g["prize"]) if g.get("prize") else "",
+          g.get("number"), g.get("kuji_title")]
+    q = re.sub(r"\s+", " ", " ".join(str(x) for x in ps if x)).strip()
+    return q if len(q) >= 8 else g.get("query", "")
+
+
 def fig_key(g):
     return "|".join(x.lower() for x in (g.get("line", ""), g.get("number", ""), g.get("series", ""), g.get("key_character", ""), g.get("prize", "")))
 
@@ -538,6 +562,8 @@ def main():
     # 最初の空白までしか読めず（例「ichiban」）、同じフィギュアを2品出していた。印の最後まで読む
     live_keys = {m.group(1).strip() for r in read_ledger() if r.get("状態") == "出品中" for m in [re.search(r"FIG:(.+?)\)?\s*$", r.get("メモ") or "")] if m}
     live_keys = {k.rstrip(")") for k in live_keys}
+    _mm = load_json(os.path.join(ROOT, "data", "フィギュア", "出品の英語.json"), {}) or {}
+    live_gs = [(_mm.get(r["SKU"]) or {}).get("英語") or {} for r in read_ledger() if r.get("状態") == "出品中" and r.get("SKU") in _mm]
     rows, listed = [], []
     shop_n = [0]   # この回に出した楽天・Yahoo!ショッピングの品の数
     res, model = [], ""
@@ -569,7 +595,7 @@ def main():
             else:
                 cond = judge.cond_of(c["title"]) or 3000
                 filt = "buyingOptions:{FIXED_PRICE},conditionIds:{%s}" % ("1000|1500" if cond < 3000 else "3000|4000|5000|6000")
-                q = g["query"]
+                q = loose_q(g) if KIND == "figure" else g["query"]
                 if KIND == "game":   # 12/16 11:40：検索の言葉から box・manual・CIB を外す（箱つきの品ばかり返ってくるのを防ぐ）
                     q = re.sub(r"\s+", " ", re.sub(r"\b(box(ed)?|manual|cib|complete|in|with|w/)\b", " ", q, flags=re.I)).strip() or g["query"]
                 try:
@@ -676,7 +702,7 @@ def main():
                                 tj = timetable("判定と出品") or {}
                                 cap, never = float(tj.get("今出す売値の上限_ドル", 0) or 0), float(tj.get("出さない売値の上限_ドル", 0) or 0)
                                 key = ("app:" + re.sub(r"\W", "", str(c["id"]))[-20:]) if KIND == "apparel" else fig_key(g)
-                                if key in live_keys:
+                                if key in live_keys or (KIND == "figure" and any(same_fig(g, x) for x in live_gs)):
                                     r.update(結論="見送り", 理由="同じフィギュアがもう出品中")
                                 elif never and price > never:
                                     r.update(結論="見送り", 理由="売値が $%.0f を超える（出さない）" % never)
@@ -694,6 +720,7 @@ def main():
                                         else:
                                             sku, lid, oid, title = list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d)
                                         live_keys.add(key)
+                                        live_gs.append(g)
                                         if listing_limit_left() is not None:
                                             listing_limit_spend(price)
                                         r.update(出品="eBay %s" % lid, SKU=sku)
