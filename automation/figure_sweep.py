@@ -90,6 +90,8 @@ if tt.get("売れた語だけ", True):
     # 12/17 13:53 オーナー「ダメな型番はやすませるようにして！」：休ませた言葉（休ませる言葉.json）は探さない
     _rest = set(((load_json(os.path.join(D, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())
     _all = [w for w in (_pri.get("語") or []) if w not in _rest] if (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-%d %H:%M") else []
+    # 12/18 21:37 オーナー「2」：売れた語から作った語（売れた語から作った語.json）も売れた語と一緒に探す
+    _all += [w for w in ((load_json(os.path.join(D, "売れた語から作った語.json"), {}) or {}).get("語") or []) if w not in _rest and w not in _all]
     if _all:
         _p0 = int(st.get("pi2", 0)) % len(_all)
         _all = [w for _k, w in enumerate(_all) if _k % SHARD_N == SHARD_I] or _all

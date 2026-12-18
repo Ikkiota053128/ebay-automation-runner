@@ -20,6 +20,7 @@ os.makedirs(D, exist_ok=True)
 def main():
     sw = (load_json(os.path.join(ROOT, "data", "フィギュア", "売れた検索語.json"), {}) or {}).get("語") or []
     rest = set(((load_json(os.path.join(ROOT, "data", "フィギュア", "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())
+    sw = sw + [w for w in ((load_json(os.path.join(ROOT, "data", "フィギュア", "売れた語から作った語.json"), {}) or {}).get("語") or []) if w not in sw]   # 12/18 21:37
     sw = [w for w in sw if w not in rest]
     from common import timetable
     if OUT != "店の試し" and not (timetable("フィギュアの地引網") or {}).get("売れた語だけ", True):
