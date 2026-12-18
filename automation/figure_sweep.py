@@ -90,6 +90,10 @@ if tt.get("売れた語だけ", True):
     # 12/17 13:53 オーナー「ダメな型番はやすませるようにして！」：休ませた言葉（休ませる言葉.json）は探さない
     _rest = set(((load_json(os.path.join(D, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())
     _all = [w for w in (_pri.get("語") or []) if w not in _rest] if (_pri.get("期限") or "9999") >= _dt.datetime.now().strftime("%Y-%m-%d %H:%M") else []
+    # 12/18 23:05 オーナー「はい」：Terapeak の売れた数（売れた数.json）が多い言葉ほど回ってくる回数を増やす（5個以上は2回、10個以上は3回）
+    _cnt = {k: int((v or {}).get("個") or 0) for k, v in ((load_json(os.path.join(D, "売れた数.json"), {}) or {}).get("語") or {}).items()}
+    _all = sorted(_all, key=lambda w: -_cnt.get(w, 0))
+    _all = _all + [w for w in _all if _cnt.get(w, 0) >= 5] + [w for w in _all if _cnt.get(w, 0) >= 10]
     # 12/18 21:37 オーナー「2」：売れた語から作った語（売れた語から作った語.json）も売れた語と一緒に探す
     _all += [w for w in ((load_json(os.path.join(D, "売れた語から作った語.json"), {}) or {}).get("語") or []) if w not in _rest and w not in _all]
     if _all:
