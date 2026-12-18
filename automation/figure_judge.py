@@ -809,7 +809,11 @@ def main():
                 elif not ship:
                     r.update(結論="見送り", 理由="送料が出せない大きさ")
                 else:
-                    price, how, fp = judge.quote([x[0] for x in comps], d, qs)
+                    if comps:
+                        price, how, fp = judge.quote([x[0] for x in comps], d, qs)
+                    else:   # 12/18 21:19 オーナー「教科書の人通りやって！」：競合が無い品は教科書 第5章のコストプラス
+                        price, how, fp = judge.cost_plus(d, qs, (s.get("値付けの式_第5章") or {}))
+                        how = "競合なし・" + how
                     if price is not None and KIND == "figure" and cond >= 3000:   # 12/17 19:48：中古は同じ品の新品の最安（送料込み）−$1 より高くしない
                         nm = new_min(eb, g, me, my_ids)
                         if nm:
@@ -828,7 +832,7 @@ def main():
                         r.update(利益=py, 利益率=round(pr, 4))
                         if pr > float(tt.get("利益率が高すぎる線", 0.4)):   # 25章⑥：利益率が高すぎる品は読みまちがいを疑って出さない（12/16 08:36）
                             r.update(結論="見送り", 理由="利益率 %.0f%% が高すぎる（競合か仕入れ先の読みまちがいの疑い・25章⑥）" % (pr * 100))
-                        elif c["price"] > float(qs.get("相場の中央値に対する仕入値の上限", 0.6)) * comps[len(comps) // 2][0] * d["fx"]:
+                        elif comps and c["price"] > float(qs.get("相場の中央値に対する仕入値の上限", 0.6)) * comps[len(comps) // 2][0] * d["fx"]:
                             r.update(結論="見送り", 理由="仕入値が相場の中央値の6割を超える（教科書 第21章）")
                         elif py < qs["floorYen"] or pr < qs["floorRate"] - 1e-9:
                             r.update(結論="見送り", 理由="利益の条件を満たさない")
