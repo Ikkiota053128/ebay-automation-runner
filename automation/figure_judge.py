@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger, save_ledger, now,
                     best_offer_terms, listing_limit_left, listing_limit_spend, listing_limit_stopped)
 import judge, fig_box
+ACC_ONLY = re.compile(r"本体なし|本体無し|本体は付属|本体別売|交換用|布製|ケースのみ|台座のみ|パーツのみ|箱のみ|空箱")
 import title_make
 from price_adjust import JUNK
 from ai_fill import gemini
@@ -804,6 +805,8 @@ def main():
                                 listed.append((sku, lid, title, price))
                             except (EbayError, RuntimeError, KeyError) as e:
                                 r.update(結論="エラー", 理由=(err_text(e) if isinstance(e, EbayError) else str(e))[:300])
+                elif KIND == "figure" and ACC_ONLY.search(c.get("title", "")):   # 12/18：本体の無い付属品（布製の服・交換用パーツなど）は出さない（25章④）
+                    r.update(結論="見送り", 理由="本体の無い付属品・交換用パーツ")
                 elif len(comps) < int(tt.get("同じ品の競合の最低件数", 2)):
                     r.update(結論="見送り", 理由="同じ品の競合が%d品（%d品未満は相場が分からない）" % (len(comps), int(tt.get("同じ品の競合の最低件数", 2))))
                 elif not ship:
