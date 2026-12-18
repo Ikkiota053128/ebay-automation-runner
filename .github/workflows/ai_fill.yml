@@ -4,7 +4,7 @@
 name: AIで項目を埋める
 on:
   schedule:
-    - cron: "28,58 * * * *"
+    - cron: "28,58 15-20 * * *"   # 日本時間 0:28〜5:58（12/18 12:08 オーナー「両方やって」：夜中だけ）
   workflow_dispatch:
 permissions:
   contents: read

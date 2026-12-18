@@ -104,6 +104,16 @@ def main():
         print("GEMINI_API_KEY が無いので何もしない")
         write_run(NAME, True, 0, 0)
         return 0
+    # 12/18 12:08 オーナー「両方やって」：Gemini の無料の枠をフィギュアの判定に回すため、項目の埋めは夜中（時刻表 動かす時間_JST の時の間）だけ動かす
+    win = tt.get("動かす時間_JST")
+    if win and os.environ.get("AI_FILL_ANYTIME") != "1":
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        h = datetime.now(ZoneInfo("Asia/Tokyo")).hour
+        if not (int(win[0]) <= h < int(win[1])):
+            print("動かす時間（日本時間 %s〜%s時）の外なので何もしない" % (win[0], win[1]))
+            write_run(NAME, True, 0, 0)
+            return 0
     n_max = int(tt.get("件数", 5))
     days = int(tt.get("出品から_日", 1))
     models = tt.get("モデル") or ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
