@@ -48,6 +48,16 @@ def main():
     day = jst()[:10]
     if (out.get("今日") or {}).get("日") != day:
         out["今日"] = {"日": day, "数": 0}
+    # 12/18 12:18 オーナー「はい」：Gemini の無料の枠をフィギュアの判定に回すため、タイトルの改善案も夜中（時刻表 動かす時間_JST）だけ動かす
+    win = tt.get("動かす時間_JST")
+    if win and os.environ.get("AI_TITLE_ANYTIME") != "1":
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        h = datetime.now(ZoneInfo("Asia/Tokyo")).hour
+        if not (int(win[0]) <= h < int(win[1])):
+            print("動かす時間（日本時間 %s〜%s時）の外なので何もしない" % (win[0], win[1]))
+            return 0
+
     left = int(tt.get("1日の上限", 200)) - out["今日"]["数"]
     live = live[:max(0, min(int(tt.get("件数", 20)), left))]
     models = tt.get("モデル") or ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"]
