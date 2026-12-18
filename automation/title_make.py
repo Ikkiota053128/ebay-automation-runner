@@ -130,7 +130,9 @@ def add_working(title):
 
 
 # 12/16 20:09 オーナー「今後無駄な言葉いれないで」：どの道で作ったタイトルも、出す直前にむだな言葉を外す。
-WASTE_W = r"multicolou?r|rare|l@@k|nice|great|beautiful|awesome|amazing|wow|free shipping|fast shipping|fast ship|ships? fast|100% authentic|authentic|genuine|must have|1 unit|unit quantity"
+WASTE_W = r"multicolou?r|rare|l@@k|nice|great|beautiful|awesome|amazing|wow|free shipping|fast shipping|fast ship|ships? fast|100% authentic|authentic|genuine|must have|1 unit|unit quantity|"\
+          r"\w*\*[\w*]*[- ]?sama|\w*\d\w*[- ]sama|sama[- ](?:only|exclusive|reserved|dedicated)|reserved(?: for)?|exclusive for|dedicated listing|price (?:down|reduced|cut)|reduced|discount(?:ed)?|final price|"\
+          r"coupon|sale|anonymous shipping|anonymous delivery|instant purchase(?: ok)?|immediate purchase(?: ok)?|buy it now ok|same[- ]day shipping|quick shipping"   # 12/19 07:11 オーナー「メルカリのー様など要らない名前ははぶいて！」
 
 
 def no_waste(title):
@@ -157,3 +159,22 @@ def no_waste(title):
     t = re.sub(r"\s+([,.!])", r"\1", t)
     t = re.sub(r"\s+", " ", t).strip(" -,/")
     return t[:80]
+
+
+# 12/19 07:11 オーナー「タイトルはメルカリから翻訳してもいいけど、売れるタイトルを作って！メルカリのー様など要らない名前ははぶいて！」（オーナーに変えると言われた）
+# 仕入れ先（メルカリ・ラクマ・Yahoo!フリマ・店）の商品名から、品と関係ない言葉を外してから英語にする。
+# 品の状態の言葉（未開封・美品・開封品・箱なし など）・作品名・キャラクター名は残す（fig_spec・cond_note が使うため、元の商品名は別に残す）。
+_SRC_JUNK = re.compile(
+    r"^\s*[【\[（(]?\s*\S{1,15}?(?<![仕模同王神殿皆客奥])(?:様|さま)\s*(?:専用|用)?\s*[】\]）)]?(?=\s|$|・|/|／)"   # 頭の「s*9様」「○○さま専用」
+    r"|\S{0,15}?(?:様|さま|さん)\s*専用|専用\s*(?:出品|ページ|商品)|お取り?置き(?:中|品|商品)?"
+    r"|[【\[](?:[^】\]]*?(?:値下|値引|SALE|セール|即購入|即決|即日|匿名|送料|最終|お得|クーポン|限定価格|大特価|お値打ち|プロフ|発送)[^】\]]*)[】\]]"
+    r"|お?値下げ(?:しました|中|！+|!+)?|最終価格|最終値下げ|大幅値下げ|即購入(?:OK|可|大歓迎|歓迎)?|即決|即日発送|匿名配送|送料無料|送料込み?|"
+    r"\d+円引き?(?:クーポン)?(?:対象)?|クーポン(?:利用|対象)?|コメントなし購入OK|購入前にコメント|プロフ(?:ィール)?必読|おまとめ(?:割|値引き)?|"
+    r"『中古即納』|\{FIG\}|＜[^＞]{0,12}＞|\[\d+\]|\[\d{6,}\]|\(\d{8}\)|[★☆◆◇■□●○♪※]+|#\S+", re.I)
+
+
+def clean_src(t):
+    """仕入れ先の商品名から、出品者あての言葉（○○様専用・値下げ・即購入OK・匿名配送・送料無料・クーポン・管理番号・記号・ハッシュタグ）を外す。"""
+    t = _SRC_JUNK.sub(" ", t or "")
+    t = re.sub(r"^\s*[A-Za-z0-9 .&'()-]{2,30}\s+-\s+", "", t)   # ラクマの頭の「BANDAI - 」（メーカーは Gemini・fig_spec が商品名から読む）
+    return re.sub(r"\s+", " ", t).strip(" 　-/・")

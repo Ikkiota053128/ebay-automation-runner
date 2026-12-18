@@ -125,7 +125,8 @@ elif GOODS:
 
 
 def ask(batch):
-    parts = PROMPT + "\n".join("### %s\n%s" % (c["id"], c["title"][:160]) for c in batch)
+    # 12/19 07:11 オーナー「メルカリのー様など要らない名前ははぶいて！」：出品者あての言葉を外してから英語にする
+    parts = PROMPT + "\n".join("### %s\n%s" % (c["id"], title_make.clean_src(c["title"])[:160]) for c in batch)
     txt, model = gemini(parts, None, None, MODELS)
     out, cur = {}, None
     for line in (txt or "").splitlines():
@@ -226,7 +227,7 @@ def fallback_g(c):
     en = fbm.get("英語", {}).get(w)
     if not en or not w or w in (fbm.get("Geminiなしで使わない") or []):
         return None
-    jt = _nz(c.get("title", ""))
+    jt = _nz(title_make.clean_src(c.get("title", "")))   # 12/19 07:11 出品者あての言葉を外す
     if not all(_nz(tok) in jt for tok in w.split() if _nz(tok)):   # 仕入れ先の商品名に、売れた語の言葉が全部あるときだけ
         return None
     lo = en.lower()
