@@ -678,6 +678,12 @@ def main():
         _sw |= set((load_json(os.path.join(SWD, "売れた語から作った語.json"), {}) or {}).get("語") or [])   # 12/18 21:37
         _sw -= set(((load_json(os.path.join(SWD, "休ませる言葉.json"), {}) or {}).get("休み") or {}).keys())  # 12/17 13:53 休ませた言葉は判定しない
         cands = [c for c in cands if c.get("検索語") in _sw]
+        # 12/18 22:49 オーナー「出品はちゃんと売れてる型番、商品名から出てることをちゃんと確認してから、出品して！」：
+        # 売れた言葉の大事な言葉（作品・キャラクター・番号・賞）が全部、仕入れ先の商品名にある品だけ判定する（sold_match）
+        import sold_match
+        _n0 = len(cands)
+        cands = [c for c in cands if sold_match.ok(c.get("検索語"), c.get("title", ""))]
+        print("売れた言葉と別の品として外した候補", _n0 - len(cands))
     cands = cands[:N]
     if not cands:
         print("候補なし"); return 0
