@@ -147,6 +147,7 @@ def build():
                       # 12/15 10:12 オーナー「出品した商品関税見積り、送料見積のらんつくって！」
                       "sh": num(r.get("出品時の海外送料(円)")), "du": du_yen(p, r, cfg), "dr": num(r.get("関税率")), "pr": pr_rate(p, py, r, cfg),
                       "ln": ({k: note[r["SKU"]].get(k) for k in ("時刻", "利益", "利益率", "位置", "決め方", "送料見積", "競合の最安")} if r["SKU"] in note else None),
+                      "lt": ((note.get(r["SKU"]) or {}).get("時刻") or (r.get("出品日") or "")[:10]),
                       "ship": ("🇺🇸 SpeedPAK $%.2f／他国 FedEx Economy" % split[r["SKU"]]["送料_ドル"]) if r["SKU"] in split else "🇺🇸 SpeedPAK 送料無料／他国 FedEx Economy"})
     act = [i for i in items if i["st"] == "出品中"]
     by_src = {}

@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: figure-judge
   cancel-in-progress: false
@@ -44,7 +45,10 @@ jobs:
           mkdir -p data_repo/data/ログ
           rc=0
           pip install -q pillow >/dev/null 2>&1 || true
+          N0=$(python3 -c "import json;print(len(json.load(open('data_repo/data/判定/出品時の記録.json'))))" 2>/dev/null || echo 0)
           python3 automation/figure_judge.py > "data_repo/data/ログ/figure_judge.log" 2>&1 || rc=$?
+          N1=$(python3 -c "import json;print(len(json.load(open('data_repo/data/判定/出品時の記録.json'))))" 2>/dev/null || echo 0)
+          echo "LISTED=$((N1-N0))" >> "$GITHUB_ENV"
           # 12/17 00:46 オーナー「今後の出品も送料の見方も同じにして！」：出したばかりの品も米国の送料 $5.99・その分値段を下げる（合計と利益は同じ）
           SHIP_SPLIT_ALL=1 SHIP_SPLIT_N=200 python3 automation/ship_split.py >> "data_repo/data/ログ/ship_split_auto.log" 2>&1 || echo "送料を分ける（出したばかりの品）は失敗（次の回にもう一度）"
           echo "終わり（コード $rc）。中身はデータ置き場の data/ログ/figure_judge.log"
@@ -66,3 +70,9 @@ jobs:
             git rebase --abort 2>/dev/null; git pull -q --rebase -X theirs origin main && git push -q && exit 0; git rebase --abort 2>/dev/null; sleep 5
           done
           echo "保存に失敗"; exit 1
+      - name: 出したら、すぐ管理画面を作り直す（12/18 15:20 オーナー「出品した順でどんどん反映させて！」）
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "${LISTED:-0}" -gt 0 ] && gh api -X POST "repos/${{ github.repository }}/actions/workflows/dash.yml/dispatches" -f ref=main && echo "管理画面を作り直す（$LISTED 品）" || echo "出した品なし"
