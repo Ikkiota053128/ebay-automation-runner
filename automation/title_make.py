@@ -139,6 +139,8 @@ def no_waste(title):
     """むだな言葉を外す：①盛った言葉・色の Multicolor ②最後の From Japan のほかの「Japan」（Cheerful JAPAN! のような名前は残す）
     ③すぐとなりの同じ言葉のくり返し。商品の本当の名前（One Piece の One と Last One など、離れたくり返し）は残す。"""
     t = re.sub(r"\s+", " ", title or "").strip()
+    # 12/19 07:17 オーナー「From Japanじゃなくて、Japanだけ入れて！」：最後が「Japan」のタイトルも、中では From Japan として扱い、最後に Japan だけにする
+    t = re.sub(r"(?i)(?<!\bin)(?<!\bfrom)\s+japan$", " From Japan", t)
     t = re.sub(r"(?i)(?<![\w@])(%s)(?![\w@])" % WASTE_W, " ", t)
     m = re.search(r"(?i)\s+from japan$", t)
     if m:
@@ -158,6 +160,14 @@ def no_waste(title):
     t = " ".join(out)
     t = re.sub(r"\s+([,.!])", r"\1", t)
     t = re.sub(r"\s+", " ", t).strip(" -,/")
+    m = re.search(r"(?i)\s+from japan$", t)
+    if m:   # 12/19 07:17：最後は「Japan」だけ（From は入れない）。80文字を超えるときは Japan の前の言葉を後ろから外す
+        head = t[:m.start()]
+        while len(head) + 6 > 80 and " " in head:
+            head = head.rsplit(" ", 1)[0]
+        if head.lower().endswith("made in japan"):
+            return head[:80]
+        return (head + " Japan")[:80]
     return t[:80]
 
 
