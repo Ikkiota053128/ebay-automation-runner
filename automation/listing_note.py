@@ -22,7 +22,9 @@ def place(price, comps, n=None):
 def make(x):
     price = x.get("値段")
     comps = x.get("競合") or []
-    return {"時刻": x.get("時刻"), "売値_合計": price, "利益": x.get("利益"),
+    import datetime as _d
+    t = x.get("時刻") or _d.datetime.now(_d.timezone(_d.timedelta(hours=9))).strftime("%Y-%m-%d %H:%M JST")
+    return {"時刻": t, "売値_合計": price, "利益": x.get("利益"),
             "利益率": round(x["利益率"] * 100, 1) if isinstance(x.get("利益率"), (int, float)) else None,
             "フロア": x.get("フロア"), "送料見積": x.get("送料"),
             "発送": "アメリカ：eBay SpeedPAK（送料 $5.99 を別にもらう）／ほかの国：FedEx International Economy（送料無料）",
