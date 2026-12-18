@@ -783,6 +783,12 @@ def main():
             if x.get("SKU") and x["SKU"] not in mm:
                 mm[x["SKU"]] = {"商品名": x["商品名"], "英語": x.get("英語") or {}, "状態": x.get("状態"), "url": x.get("url")}
         save_json(fp_, mm)
+    try:   # 12/18 オーナー：出品したときの利益・利益率・発送・どのあたりに出したかを在庫の欄に
+        import listing_note
+        if not TRY:
+            listing_note.record(res)
+    except Exception as e:
+        print("出品時の記録:", e)
     save_json(os.path.join(D, "判定済み.json"), {k: v for k, v in done.items() if time.time() - v["t"] < 14 * 86400})
     # 12/15 19:20 オーナー「はい」：検索語ごとの成績（判定・GO・出品・見送りの理由）。1週間ごとに入れかえるのに使う。
     try:

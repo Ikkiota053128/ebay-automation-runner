@@ -124,6 +124,9 @@ def build():
     v = (load_json(os.path.join(ROOT, "data", "判定", "閲覧数_30日.json"), {}) or {}).get("数", {})
     today = jst()[:10]
     items = []
+    # 12/18 オーナー「在庫の欄に毎回出品した際どのような利益、利益率、発送方法、ebayのどのあたりに出したか記載して！」
+    note = load_json(os.path.join(ROOT, "data", "判定", "出品時の記録.json"), {}) or {}
+    split = (load_json(os.path.join(ROOT, "data", "判定", "送料を分ける.json"), {}) or {}).get("品", {})
     for r in led:
         if r["SKU"].startswith("STK-"):
             continue
@@ -142,7 +145,9 @@ def build():
                       "chk": (r.get("最後に仕入元を確認した日時") or "")[:16], "age": age_min(r.get("最後に仕入元を確認した日時")),
                       "d": (r.get("出品日") or "")[:10], "w": w.get(lid, 0), "v": v.get(lid),
                       # 12/15 10:12 オーナー「出品した商品関税見積り、送料見積のらんつくって！」
-                      "sh": num(r.get("出品時の海外送料(円)")), "du": du_yen(p, r, cfg), "dr": num(r.get("関税率")), "pr": pr_rate(p, py, r, cfg)})
+                      "sh": num(r.get("出品時の海外送料(円)")), "du": du_yen(p, r, cfg), "dr": num(r.get("関税率")), "pr": pr_rate(p, py, r, cfg),
+                      "ln": ({k: note[r["SKU"]].get(k) for k in ("時刻", "利益", "利益率", "位置", "決め方", "送料見積", "競合の最安")} if r["SKU"] in note else None),
+                      "ship": ("🇺🇸 SpeedPAK $%.2f／他国 FedEx Economy" % split[r["SKU"]]["送料_ドル"]) if r["SKU"] in split else "🇺🇸 SpeedPAK 送料無料／他国 FedEx Economy"})
     act = [i for i in items if i["st"] == "出品中"]
     by_src = {}
     for i in items:
