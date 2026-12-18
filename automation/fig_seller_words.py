@@ -32,6 +32,20 @@ Items:
 """
 
 
+# 売れた語から作った語（data/フィギュア/売れた語から作った語.json）の英語。eBay で同じシリーズの別の品を見つけるのに使う（読むだけ）
+SERIES_EN = {
+    "一番くじ ジョジョ": "Ichiban Kuji JoJo figure", "一番くじ ヒロアカ": "Ichiban Kuji My Hero Academia figure",
+    "一番くじ ブルーロック": "Ichiban Kuji Blue Lock figure", "S.H.MonsterArts ゴジラ": "S.H.MonsterArts Godzilla",
+    "一番くじ キングダムハーツ": "Ichiban Kuji Kingdom Hearts figure", "一番くじ ワンピース": "Ichiban Kuji One Piece figure",
+    "一番くじ ドラゴンボール": "Ichiban Kuji Dragon Ball figure", "一番くじ ウマ娘": "Ichiban Kuji Uma Musume figure",
+    "グッスマ まどマギ": "Good Smile Madoka Magica figure", "一番くじ モンハン": "Ichiban Kuji Monster Hunter figure",
+    "一番くじ 鬼滅の刃": "Ichiban Kuji Demon Slayer figure", "一番くじ 呪術廻戦": "Ichiban Kuji Jujutsu Kaisen figure",
+    "Project DIVA フィギュア": "Project DIVA figure", "S.H.MonsterArts ガイガン": "S.H.MonsterArts Gigan",
+    "一番くじ まどマギ": "Ichiban Kuji Madoka Magica figure", "一番くじ コードギアス": "Ichiban Kuji Code Geass figure",
+    "一番くじ ペルソナ5": "Ichiban Kuji Persona 5 figure", "まどマギ ほむら": "Madoka Magica Homura figure",
+}
+
+
 def ask(titles):
     txt, model = gemini(PROMPT + "\n".join("### %d\n%s" % (i, t[:160]) for i, t in enumerate(titles)), None, None, MODELS)
     out, cur = {}, None
@@ -90,6 +104,23 @@ def main():
             if len(its) < 200:
                 break
         out["セラー"][name] = n
+    # 12/18 21:40 オーナー「新しく言葉、型番ebay場で見つけたら、私に送って！…言葉、型番を育てる仕組み作って！」：
+    # お手本セラーのほかに、売れた語から作った語（シリーズ＋作品）の英語で eBay の日本からの即決を読み、同じシリーズの別のキャラクター・賞を見つける
+    out["シリーズ"] = {}
+    for w_, en_ in SERIES_EN.items():
+        prm = {"q": en_, "filter": "itemLocationCountry:JP,buyingOptions:{FIXED_PRICE}", "limit": 200}
+        try:
+            _, j = eb.call("GET", "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode(prm), kind="app",
+                           headers={"X-EBAY-C-MARKETPLACE-ID": "EBAY_US"})
+        except EbayError as e:
+            skip("Browse のエラー " + err_text(e)[:50]); continue
+        n = 0
+        for it in j.get("itemSummaries") or []:
+            t = it.get("title") or ""
+            if FIG.search(t) and not BAD.search(t):
+                titles.append(t); n += 1
+        out["シリーズ"][w_] = n
+        time.sleep(1)
     titles = list(dict.fromkeys(titles))
     cand = {}
     for i in range(0, len(titles), 40):
@@ -107,9 +138,7 @@ def main():
             cand[jp] = {"言葉": jp, "英語": g["en"], "元のタイトル": grp[k] if k < len(grp) else ""}
         time.sleep(2)
     # eBay で即決が3件以上ある言葉だけ（教科書：売れる見込みのある言葉）
-    for jp, c in list(cand.items()):
-        if len(out["案"]) >= cap_add:
-            break
+    for jp, c in list(cand.items())[: cap_add * 3]:
         prm = {"q": c["英語"], "filter": "buyingOptions:{FIXED_PRICE}", "limit": 1}
         try:
             _, j = eb.call("GET", "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode(prm), kind="app",
@@ -121,6 +150,7 @@ def main():
             skip("eBay の即決が3件未満"); continue
         c["eBayの即決"] = tot
         out["案"].append(c)
+    out["案"] = sorted(out["案"], key=lambda c: -c.get("eBayの即決", 0))[:cap_add]
     live = False   # 12/17 18:37 オーナー「自動で追加しないで！」：いつも案を送るだけ
     cfg["送った言葉"] = sorted(sent | {c["言葉"] for c in out["案"]})
     save_json(CFG, cfg)
@@ -131,9 +161,9 @@ def main():
         cfg["最後に足した"] = jst()
         save_json(CFG, cfg)
     save_json(OUTP, out)
-    msg = "【新しく見つけた言葉】%s（自動では足していません）\nお手本セラー：%s\n新しい言葉 %d語。Terapeak では英語の言葉で調べてください：\n%s" % (
-        jst(), "・".join("%s %d品" % kv for kv in out["セラー"].items()), len(out["案"]),
-        "\n".join("%d. %s ／ %s" % (i, c["言葉"], c["英語"]) for i, c in enumerate(out["案"], 1)) or "（なし）")
+    msg = "【新しく見つけた言葉】%s（自動では足していません）\nお手本セラー：%s／日本からの出品（売れた語のシリーズ）%d品\n新しい言葉 %d語（eBay の即決が多い順）。Terapeak で英語の言葉を調べ、売れていれば「○番を足して」と言ってください：\n%s" % (
+        jst(), "・".join("%s %d品" % kv for kv in out["セラー"].items()), sum(out.get("シリーズ", {}).values()), len(out["案"]),
+        "\n".join("%d. %s ／ %s（即決 %d件）" % (i, c["言葉"], c["英語"], c.get("eBayの即決", 0)) for i, c in enumerate(out["案"], 1)) or "（なし）")
     print(msg)
     print(json.dumps(out["見送り"], ensure_ascii=False))
     notify(msg)
