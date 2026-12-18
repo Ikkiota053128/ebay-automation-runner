@@ -201,7 +201,61 @@ def kuji_ok(t, g):
     return sum(1 for w in ws if w in t) >= (len(ws) if len(ws) <= 2 else len(ws) - 1)
 
 
+# 12/18 20:12 オーナー「Gemini の無料の回数を早く使い切ら、普通の出品で出品して！Gininiが回復したら、修正するようにして！」
+# Gemini が使えないときは、候補を見つけた「売れた語」の英語（data/フィギュア/売れた語の英語.json）で同じ品を見分ける。
+# 仕入れ先の商品名に売れた語の言葉が全部あり、競合のタイトルに英語の言葉が全部ある品だけを同じ品とする（25章⑤⑩）。
+FB_LINES = [(r"nendoroid", "Nendoroid", "Good Smile Company"), (r"figma", "figma", "Max Factory"), (r"s\.?h\.?\s?monsterarts", "S.H.MonsterArts", "Bandai"),
+            (r"s\.?h\.?\s?figuarts", "S.H.Figuarts", "Bandai"), (r"figuarts zero", "Figuarts ZERO", "Bandai"), (r"ichiban kuji", "Ichiban Kuji", "Bandai Spirits"),
+            (r"pop up parade", "Pop Up Parade", "Good Smile Company"), (r"revoltech", "Revoltech", "Kaiyodo"), (r"amazing yamaguchi", "Amazing Yamaguchi", "Kaiyodo"),
+            (r"mafex", "MAFEX", "Medicom Toy"), (r"\brah\b", "RAH", "Medicom Toy"), (r"look up", "Look Up", "MegaHouse"), (r"portrait\.of\.pirates", "Portrait.Of.Pirates", "MegaHouse"),
+            (r"g\.e\.m", "G.E.M.", "MegaHouse"), (r"soul of chogokin|chogokin", "Chogokin", "Bandai"), (r"luminasta", "Luminasta", "SEGA"),
+            (r"\bsq\b|\bdxf\b|maximatic", "", "Banpresto"), (r"super action statue", "Super Action Statue", "Medicos"), (r"artfx", "ARTFX J", "Kotobukiya")]
+FB_STOP = {"figure", "the", "of", "and", "ver", "version", "scale", "from", "japan", "prize", "premium", "a", "b", "c", "d", "e", "f", "g", "h"}
+
+
+def _nz(x):
+    return re.sub(r"[^a-z0-9ぁ-んァ-ヶ一-龠ー]", "", str(x).lower())
+
+
+def fallback_g(c):
+    if KIND != "figure":
+        return None
+    w = c.get("検索語") or ""
+    fbm = load_json(os.path.join(ROOT, "data", "フィギュア", "売れた語の英語.json"), {}) or {}
+    en = fbm.get("英語", {}).get(w)
+    if not en or not w or w in (fbm.get("Geminiなしで使わない") or []):
+        return None
+    jt = _nz(c.get("title", ""))
+    if not all(_nz(tok) in jt for tok in w.split() if _nz(tok)):   # 仕入れ先の商品名に、売れた語の言葉が全部あるときだけ
+        return None
+    lo = en.lower()
+    line, maker = "", ""
+    for rx, ln, mk in FB_LINES:
+        if re.search(rx, lo):
+            line, maker = ln, mk
+            break
+    pz = re.search(r"\b([A-H]|Last One) Prize\b", en, re.I)
+    num = re.search(r"\b(\d{2,4}(?:-DX)?)\b", en) if re.search(r"nendoroid|figma|mafex|rah|revoltech|amazing yamaguchi", lo) else None
+    must = [m for m in re.findall(r"[a-z0-9][a-z0-9\-/.]*", lo) if m not in FB_STOP and len(_nz(m)) >= 2]
+    lt = set(re.findall(r"[a-z0-9]+", line.lower())) | {"ichiban", "kuji"}
+    if len([m for m in must if not set(re.findall(r"[a-z0-9]+", m)) <= lt]) < 2:   # 作品・キャラクターの言葉が2つ以上ある語だけ（広い語は1品に決まらない）
+        return None
+    if line == "Ichiban Kuji" and not pz:   # 一番くじは賞まで分かる語だけ
+        return None
+    if line in ("Nendoroid", "figma", "MAFEX", "RAH") and not num:   # 番号のある品は番号まで分かる語だけ
+        return None
+    return {"_fb": True, "name_en": en, "query": en, "line": line, "maker": maker, "number": num.group(1) if num else "",
+            "prize": pz.group(1) if pz else "", "_must": must, "official": True}
+
+
 def must_ok(t, g):
+    if g.get("_fb"):   # Gemini なし：英語の言葉が全部タイトルにある品だけ（12/18 20:12）
+        if other_item(t, g):
+            return False
+        tn = _nz(t)
+        if g.get("prize") and not re.search(r"\b%s\s*prize\b|\bprize\s*%s\b" % ((re.escape(g["prize"].lower()),) * 2), t.lower()):
+            return False
+        return all(_nz(m) in tn for m in g["_must"])
     if not MLIKE and other_item(t, g):
         return False
     if KIND == "game":
@@ -346,6 +400,8 @@ def same_fig(a, b):
     """12/17 19:36（25章⑤・AIのまちがい）：同じフィギュアの見分け。印（FIG:）はキャラクターの1語（Toru と Hagakure）がちがうと別の品になり、
     葉隠透の C賞を2品出していた。シリーズ・ライン・賞・番号が同じで、キャラクターの言葉が1つでも重なれば同じ品"""
     lo = lambda g, k: str(g.get(k) or "").lower().strip()
+    if a.get("_fb") or b.get("_fb"):   # Gemini なしの品：英語の名前が同じなら同じ品
+        return _nz(a.get("query") or a.get("name_en")) == _nz(b.get("query") or b.get("name_en"))
     if any(lo(a, k) != lo(b, k) for k in ("line", "series", "prize", "number")):
         return False
     if lo(a, "kuji_title") and lo(b, "kuji_title") and lo(a, "kuji_title") != lo(b, "kuji_title"):
@@ -354,6 +410,8 @@ def same_fig(a, b):
 
 
 def loose_q(g):
+    if g.get("_fb"):
+        return g.get("query", "")
     """12/17 19:36：検索の言葉は、ライン・作品・キャラクター・賞・番号・くじのシリーズ名だけ（MASTERLISE・figure などの言葉を入れると、
     その言葉の無い安い同じ品が検索に出ず、最安を見落としていた）"""
     ps = [g.get("line"), g.get("series"), g.get("character") or g.get("key_character"), ("%s Prize" % g["prize"]) if g.get("prize") else "",
@@ -384,6 +442,8 @@ def new_min(eb, g, me, my_ids):
 
 
 def fig_key(g):
+    if g.get("_fb"):
+        return "fb|" + _nz(g.get("query", ""))
     return "|".join(x.lower() for x in (g.get("line", ""), g.get("number", ""), g.get("series", ""), g.get("key_character", ""), g.get("prize", "")))
 
 
@@ -550,6 +610,52 @@ def list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, cat):
     return sku, lid, oid, title
 
 
+def fix_fb():
+    """12/18 20:12 オーナー「Gininiが回復したら、修正するようにして！」：Gemini なしで出した品を、Gemini が戻ったら聞き直し、
+    英語の見分け（出品の英語.json）を入れかえ、タイトルを出品の編集の「タイトルの直し」で直す。Gemini が使えたら True"""
+    fq = os.path.join(ROOT, "data", "フィギュア", "Geminiで直す.json")
+    fd = load_json(fq, {}) or {}
+    led = {r["SKU"]: r for r in read_ledger()}
+    fd = {k: v for k, v in fd.items() if (led.get(k) or {}).get("状態") == "出品中"}
+    if not fd:
+        save_json(fq, fd)
+        return None
+    items = list(fd.items())[:BATCH]
+    try:
+        ans, _ = ask([{"id": k, "title": v["title"]} for k, v in items])
+    except Exception as e:
+        print("Gemini で直す：まだ使えない", str(e)[:120])
+        return False
+    mp = os.path.join(ROOT, "data", "フィギュア", "出品の英語.json")
+    mm = load_json(mp, {}) or {}
+    ep = os.path.join(ROOT, "data", "手動", "編集待ち.json")
+    jobs = load_json(ep, []) or []
+    n = 0
+    for sku, v in items:
+        g = ans.get(sku)
+        if not g or not (g.get("line") or g.get("number")) or not g.get("key_character"):
+            continue
+        title = make_title(g, int(v.get("cond") or 3000))
+        try:
+            import fig_spec
+            title = fig_spec.apply(title, fig_spec.spec(v.get("title", ""), v.get("説明", "")))[0]
+        except Exception:
+            pass
+        title = title_make.no_waste(title)
+        if not all(k.lower() in title.lower() for k in (g.get("line"), g.get("key_character")) if k):
+            continue
+        mm.setdefault(sku, {})["英語"] = g
+        if title.strip() != (v.get("前のタイトル") or "").strip():
+            jobs.append({"SKU": sku, "種類": "タイトルの直し", "タイトル": title, "理由": "Gemini が戻ったので直す（12/18 20:12）"})
+        fd.pop(sku, None)
+        n += 1
+    save_json(mp, mm)
+    save_json(ep, jobs)
+    save_json(fq, fd)
+    print("Gemini で直す：%d品（残り %d品）" % (n, len(fd)))
+    return True
+
+
 def main():
     s = settings()
     qs = {"floorYen": 1500, "floorRate": 0.05, "tol": 0.30, "high": 100, "overMax": 1.4}
@@ -588,10 +694,13 @@ def main():
     rows, listed = [], []
     shop_n = [0]   # この回に出した楽天・Yahoo!ショッピングの品の数
     res, model = [], ""
+    gem_down = False
+    if KIND == "figure" and not TRY and live:
+        gem_down = fix_fb() is False
     for i in range(0, len(cands), BATCH):
         grp = cands[i:i + BATCH]
         ans = None
-        for tries in range(3):   # Gemini が時間切れのときは、少し待って3回まで
+        for tries in range(0 if gem_down else 3):   # Gemini が時間切れのときは、少し待って3回まで
             try:
                 ans, model = ask(grp)
                 break
@@ -599,14 +708,19 @@ def main():
                 print("Gemini に聞けなかった（%d回目）：" % (tries + 1), str(e)[:200])
                 time.sleep(20)
         if ans is None:
-            break
+            if KIND != "figure" or not tt.get("Geminiなしでも出す", True):
+                break
+            gem_down = True   # 12/18 20:12：Gemini が使えない回は、売れた語の英語で判定して出す（あとで Gemini が戻ったら直す）
+            model = "Geminiなし（売れた語の英語）"
+            ans = {c["id"]: fallback_g(c) for c in grp}
+            ans = {k: v for k, v in ans.items() if v}
         for c in grp:
             g = ans.get(c["id"])
             r = {"id": c["id"], "url": c["url"], "仕入値": c["price"], "商品名": c["title"][:80], "英語": g or {}, "検索語": c.get("検索語") or ""}
             if KIND == "apparel" and re.search(r"時計|ウォッチ|watch|クロック", c["title"] + " " + str((g or {}).get("name_en", "")), re.I):
                 r.update(結論="見送り", 理由="時計（12/15 08:34 カメラ・時計は出さない）"); res.append(r); continue
             if not g:
-                r.update(結論="あとで", 理由="Gemini の答えに無かった"); res.append(r); continue
+                r.update(結論="あとで", 理由="Gemini の答えに無かった" if not gem_down else "Gemini が使えない（売れた語で見分けられない品は Gemini が戻ってから）"); res.append(r); continue
             if g.get("official") is False or g.get("adult") or g.get("bundle"):
                 r.update(結論="見送り", 理由="非公式・成人向け・まとめ売りの疑い（Gemini）")
             elif MLIKE and not (g.get("query") and g.get("key_terms")):
@@ -750,6 +864,11 @@ def main():
                                             cond = r.get("_cond", cond)
                                         else:
                                             sku, lid, oid, title = list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d)
+                                            if g.get("_fb"):   # Gemini が戻ったら英語の名前・タイトルを直す
+                                                fq = os.path.join(ROOT, "data", "フィギュア", "Geminiで直す.json")
+                                                fd = load_json(fq, {}) or {}
+                                                fd[sku] = {"時刻": jst(), "title": c.get("title", ""), "説明": (c.get("説明") or "")[:1500], "cond": cond, "前のタイトル": title}
+                                                save_json(fq, fd)
                                         live_keys.add(key)
                                         live_gs.append(g)
                                         if listing_limit_left() is not None:
@@ -767,7 +886,7 @@ def main():
                                     except (EbayError, RuntimeError, KeyError) as e:
                                         r.update(結論="エラー", 理由=(err_text(e) if isinstance(e, EbayError) else str(e))[:300])
             res.append(r)
-            if r["結論"] in ("見送り",) or r.get("出品") or (MANUAL and r["結論"] == "エラー"):
+            if r.get("出品") or ((r["結論"] in ("見送り",) or (MANUAL and r["結論"] == "エラー")) and not (g or {}).get("_fb")):
                 done[c["id"]] = {"t": time.time(), "結論": r["結論"]}
         time.sleep(1)
     if rows:
