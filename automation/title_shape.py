@@ -5,8 +5,6 @@ import csv, json, re, sys
 sys.path.insert(0, __import__("os").path.dirname(__file__))
 import title_make, fig_spec
 from common import ROOT as D
-eng = json.load(open(D + "/data/フィギュア/出品の英語.json"))
-rows = [x for x in csv.DictReader(open(D + "/台帳.csv", encoding="utf-8-sig")) if x["状態"] == "出品中"]
 COND = r"Tested Working|Unopened|Sealed|Opened|Displayed|Loose|w/ Box|Complete|New"
 KUJI = r"Amusement Ichiban Kuji|Ichiban Kuji(?: Premium)?|Happy Kuji|Furyu Kuji|Sega Lucky Kuji|Lucky Kuji"
 FRONT = r"(?:Figuarts ZERO|S\.H\.Figuarts|S\.H\.MonsterArts|Nendoroid|figma|POP UP PARADE(?: L)?|Revoltech|Chogokin Tamashii|Chogokin|Super Action Statue|Chozo Kado|METAL ROBOT Spirits|ROBOT Spirits|Look Up|Q ?posket|G\.E\.M\.?(?: Series)?|P\.O\.P|Portrait\.?\s?Of\.?\s?Pirates|Saint Cloth Myth EX|Myth Cloth EX|Myth Cloth|ARTFX J|MAFEX|BUZZmod|Luminasta|Premium Figure)(?:\s+(?:No\.\s?)?\d{2,4}(?:-DX)?\b)?"
@@ -18,12 +16,12 @@ def take(t, pat):
         return t, ""
     return (t[:m.start()] + " " + t[m.end():]), m.group(1)
 
-def plan(x):
-    cur = x["タイトル"].strip()
+def shape(cur, e=None, jp=""):
+    """並べ直したタイトルと、メモ（並べ直さなかったときの理由）を返す。e=英語の見分け（Gemini）・jp=仕入れ先の商品名"""
+    cur = (cur or "").strip()
+    e = e or {}
     t = re.sub(r"(?i)\s+(from\s+)?japan$", "", cur)
     t = re.sub(r"(?<![\w-])Used(?![\w-])", " ", t)
-    e = (eng.get(x["SKU"]) or {}).get("英語") or {}
-    jp = (eng.get(x["SKU"]) or {}).get("商品名", "")
     sp = fig_spec.spec(title_make.clean_src(jp)) if jp else {"cond": [], "maker": ""}
     parts = {}
     # 状態の言葉（今のタイトルにある言葉＋仕入れ先の商品名から読めた言葉）
@@ -49,7 +47,11 @@ def plan(x):
             t2, got = take(t, re.escape(mk))
             if got: t, maker = t2, got; break
     if not maker:
-        maker = (sp.get("maker") or "")   # 仕入れ先の商品名に書いてあるメーカーだけ足す
+        # 仕入れ先の商品名に書いてあるメーカー、無ければ eBay の項目 Brand に入れるメーカー（決まったメーカーの名前だけ・21章の「項目の値」）
+        known = ["Bandai Spirits", "Banpresto", "Bandai", "SEGA", "FuRyu", "Good Smile Company", "Max Factory", "Kotobukiya", "MegaHouse",
+                 "Medicos", "Kaiyodo", "Alter", "Taito", "Takara Tomy", "Aniplex", "FREEing", "Union Creative", "Square Enix", "Hasbro"]
+        em = e.get("maker") or ""
+        maker = (sp.get("maker") or "") or next((k for k in known if k.lower() == em.lower()), "")
     t, kuji = take(t, KUJI)
     t, front = take(t, FRONT)
     t, back = take(t, BACK)
@@ -98,13 +100,25 @@ def plan(x):
         return new2, {"消えるので並べ直さない": lost}
     return new, {}
 
-out = []
-for x in rows:
-    new, note = plan(x)
-    out.append({"SKU": x["SKU"], "今": x["タイトル"], "案": new, "今の文字数": len(x["タイトル"]), "案の文字数": len(new), **note})
-json.dump({"時刻": "2026-12-19 07:2x JST", "説明": "12/19 07:17 オーナーの指示の案（読むだけ・eBay は変えていない）", "案": out}, open(D + "/data/判定/タイトルの形の案.json", "w"), ensure_ascii=False, indent=1)
-import statistics as st
-ch = [o for o in out if o["今"] != o["案"]]
-print(len(out), "変わる", len(ch), "並べ直さない", sum(1 for o in out if "消えるので並べ直さない" in o), "平均", round(st.mean(o["今の文字数"] for o in out)), "→", round(st.mean(o["案の文字数"] for o in out)))
-for o in out[:98]:
-    print(o["SKU"]); print("  今:", o["今"]); print("  案:", o["案"], len(o["案"]), o.get("消えるので並べ直さない", ""))
+
+def plan(x):
+    e = (eng.get(x["SKU"]) or {}).get("英語") or {}
+    jp = (eng.get(x["SKU"]) or {}).get("商品名", "")
+    return shape(x["タイトル"], e, jp)
+
+
+if __name__ != "__main__":
+    pass
+else:
+  eng = json.load(open(D + "/data/フィギュア/出品の英語.json"))
+  rows = [x for x in csv.DictReader(open(D + "/台帳.csv", encoding="utf-8-sig")) if x["状態"] == "出品中"]
+  out = []
+  for x in rows:
+      new, note = plan(x)
+      out.append({"SKU": x["SKU"], "今": x["タイトル"], "案": new, "今の文字数": len(x["タイトル"]), "案の文字数": len(new), **note})
+  json.dump({"時刻": "2026-12-19 07:2x JST", "説明": "12/19 07:17 オーナーの指示の案（読むだけ・eBay は変えていない）", "案": out}, open(D + "/data/判定/タイトルの形の案.json", "w"), ensure_ascii=False, indent=1)
+  import statistics as st
+  ch = [o for o in out if o["今"] != o["案"]]
+  print(len(out), "変わる", len(ch), "並べ直さない", sum(1 for o in out if "消えるので並べ直さない" in o), "平均", round(st.mean(o["今の文字数"] for o in out)), "→", round(st.mean(o["案の文字数"] for o in out)))
+  for o in out[:98]:
+      print(o["SKU"]); print("  今:", o["今"]); print("  案:", o["案"], len(o["案"]), o.get("消えるので並べ直さない", ""))

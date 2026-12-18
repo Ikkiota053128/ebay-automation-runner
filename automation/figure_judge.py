@@ -484,6 +484,12 @@ def list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d):
         title = fig_title.fill(title, g, r.get("競合") or [])[0]
     except Exception:
         pass
+    try:   # 12/19 07:21 オーナー「今後もこのような並びでタイトル決めて、出品していって！ルールブックに入れて！」（21章）：
+        # メーカー → 一番くじ・Nendoroid・figma など → 作品（くじの名前まで）→ 賞 → キャラクター → MASTERLISE など → Figure → 状態 → Japan
+        import title_shape
+        title = title_shape.shape(title, g, c.get("title", ""))[0]
+    except Exception:
+        pass
     for k in (g.get("line"), g.get("key_character")):   # 英語の名前に、シリーズとキャラクターが入っているか（同じ品の見分けに使った言葉）
         if k and k.lower() not in title.lower():
             raise RuntimeError("タイトルにシリーズかキャラクターが入らない（%s）" % k)
@@ -568,6 +574,11 @@ def list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, cat):
         title = fig_spec.apply(title, fig_spec.spec(c.get("title", ""), c.get("説明", "")))[0]
     except Exception:
         pass
+    try:   # 12/19 07:21 オーナー「今後もこのような並びでタイトル決めて」（21章・作品名が読めない品は並べ直さない）
+        import title_shape
+        title = title_shape.shape(title, g, c.get("title", ""))[0]
+    except Exception:
+        pass
     photos = [str(u).replace("&amp;", "&").replace(";", "%3B") for u in c.get("photos") or [] if str(u).startswith("https://")]   # eBay は写真のアドレスの「;」を受け付けない
     m0 = re.search(r"/users/([0-9a-f]+)/i-img\d+x\d+-(\d{13})", photos[0]) if photos else None
     if m0:   # Yahoo!フリマ・ヤフオク：ページの中のほかの品の写真を使わない（同じ出品者・同じ出品の時刻の写真だけ）
@@ -641,6 +652,11 @@ def fix_fb():
         try:
             import fig_spec
             title = fig_spec.apply(title, fig_spec.spec(v.get("title", ""), v.get("説明", "")))[0]
+        except Exception:
+            pass
+        try:   # 12/19 07:21 オーナー「今後もこのような並びでタイトル決めて」（21章）
+            import title_shape
+            title = title_shape.shape(title, g, v.get("title", ""))[0]
         except Exception:
             pass
         title = title_make.no_waste(title)
