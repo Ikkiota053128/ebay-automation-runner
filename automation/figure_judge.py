@@ -682,7 +682,7 @@ def main():
         # 売れた言葉の大事な言葉（作品・キャラクター・番号・賞）が全部、仕入れ先の商品名にある品だけ判定する（sold_match）
         import sold_match
         _n0 = len(cands)
-        cands = [c for c in cands if sold_match.ok(c.get("検索語"), c.get("title", ""))]
+        cands = [c for c in cands if sold_match.ok(c.get("検索語"), c.get("title", "")) and not sold_match.other_kind(c.get("検索語"), c.get("title", ""))]
         print("売れた言葉と別の品として外した候補", _n0 - len(cands))
     cands = cands[:N]
     if not cands:

@@ -67,3 +67,25 @@ def missing(word, title):
 
 def ok(word, title):
     return bool(word) and not missing(word, title)
+
+
+# 12/19 00:19 オーナー「ちゃんとテラピーで売れる型番、言葉で出品してるか確認して！」の点検：
+# 売れた言葉がフィギュアなのに、同じ作品・キャラクターの別の種類の品（アクリルのチャーム・プラモデル・キーホルダーなど）を出していた（25章⑤）。
+# 品の種類の言葉が仕入れ先の商品名にあって、売れた言葉に無いときは別の品とする。
+OTHER_KIND = ["プラモデル", "プラモ", "未組立", "組立", "30MP", "HGUC", "1/144", "1/100 MG", "アクリル", "チャーム", "キーホルダー", "缶バッジ",
+              "ラバー", "ストラップ", "ぬいぐるみ", "マスコット", "タオル", "クリアファイル", "色紙", "ブロマイド", "ポスター", "カード"]
+
+
+KIT_LINES = ["フレームミュージック・ガール", "フレームアームズ", "ガンプラ", "30MS"]   # 売れた品そのものがプラモデルのライン
+
+
+def other_kind(word, title):
+    t = nz(title)
+    w = nz(word)
+    if any(nz(k) in w for k in KIT_LINES):
+        return ""
+    for k in OTHER_KIND:
+        kk = nz(k)
+        if kk in t and kk not in w:
+            return k
+    return ""
