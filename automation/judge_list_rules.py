@@ -94,3 +94,22 @@ def fit_cond(want, allowed):
         return want
     worse = sorted(x for x in allowed if x >= want and x < 7000)
     return worse[0] if worse else (3000 if 3000 in allowed else want)
+
+
+# 12/19 07:07 オーナー「C：「〜様」「専用」の出品を候補から外す。」（オーナーに変えると言われた）
+# フリマの「○○様専用」「お取り置き」の出品は、ほかの人が買えない（仕入れられない）ので候補にしない。
+# 「シャア専用ザク」「かぐや様は告らせたい」「王様ランキング」「仕様」などは外さない。
+_RSV_TITLE = re.compile(
+    r"^\s*[【\[（(]?\s*\S{1,15}?(?<![仕模同王神殿皆客奥])(?:様|さま)\s*(?:専用|用)?\s*[】\]）)]?(?:\s|$|・|/|／)"   # 頭に「s*9様 」「○○さま専用 」（仕様・王様・神様などは外さない）
+    r"|(?:様|さま|さん|ちゃん)\s*専用|専用\s*(?:出品|ページ|商品|です|になります)|"
+    r"お取り?置き(?:中|品|商品|です)?(?!不可|できません|は?お?断り)|取置(?:中|き中)|購入不可|購入しないで|ご購入はご遠慮", re.I)
+_RSV_DESC = re.compile(r"(?:様|さま|さん)\s*専用|専用\s*(?:出品|ページ)です|お取り?置き(?:中|品|商品)です", re.I)
+
+
+def reserved(title, desc=""):
+    """フリマの「〜様専用」「お取り置き」の出品か。当たったら、当たった文字を返す（無ければ None）。"""
+    m = _RSV_TITLE.search(title or "")
+    if m:
+        return m.group(0).strip()
+    m = _RSV_DESC.search(desc or "")
+    return m.group(0).strip() if m else None

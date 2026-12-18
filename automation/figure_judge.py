@@ -684,6 +684,9 @@ def main():
         _n0 = len(cands)
         cands = [c for c in cands if sold_match.ok(c.get("検索語"), c.get("title", "")) and not sold_match.other_kind(c.get("検索語"), c.get("title", ""))]
         print("売れた言葉と別の品として外した候補", _n0 - len(cands))
+    # 12/19 07:07 オーナー「C」（オーナーに変えると言われた）：「〜様専用」「お取り置き」の出品は、ほかの人が買えないので判定しない
+    from judge_list_rules import reserved as _rsv
+    cands = [c for c in cands if not _rsv(c.get("title", ""), c.get("説明", ""))]
     cands = cands[:N]
     if not cands:
         print("候補なし"); return 0

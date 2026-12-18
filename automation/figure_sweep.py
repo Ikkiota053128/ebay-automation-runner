@@ -134,6 +134,7 @@ SRCS = tt.get("仕入れ先") or ["メルカリ"]
 from flea_sweep import Polite, parse as yparse, HOST as YHOST
 from stock_watch import CART_TXT
 from judge_list import more_photos
+from judge_list_rules import reserved   # 12/19 07:07 オーナー「C」：「〜様」「専用」の出品は外す
 YFM = Polite(float(tt.get("Yahoo!フリマの間_秒", 6)), YHOST) if "Yahoo!フリマ" in SRCS else None
 
 
@@ -213,7 +214,7 @@ with sync_playwright() as p:
             out["一覧の品"] += 1
             if v < low:
                 continue
-            m = NG.search(title) or kind_bad(title)
+            m = NG.search(title) or kind_bad(title) or reserved(title)
             if m:
                 out["外した"][m.group(0)] = out["外した"].get(m.group(0), 0) + 1
                 continue
@@ -232,7 +233,7 @@ with sync_playwright() as p:
                 if code != 200 or not CART_TXT.search(yh):   # 買えるボタンが無い＝売り切れ・取引中
                     continue
                 yt = re.sub(r"<[^>]+>", " ", yh)
-                if NG.search(it["title"]) or kind_bad(it["title"]):
+                if NG.search(it["title"]) or kind_bad(it["title"]) or reserved(it["title"]):
                     continue
                 zid = re.search(r"/item/(z\d+)", it["url"])
                 ph = more_photos({"url": it["url"], "title": it["title"], "photos": []})
@@ -263,7 +264,7 @@ with sync_playwright() as p:
                 continue
             name = (pg.title() or "").split("の通販")[0] or it["title"]
             desc = item_desc(pg, t, html)
-            if NG.search(name) or NG.search(desc or "") or kind_bad(name):
+            if NG.search(name) or NG.search(desc or "") or kind_bad(name) or reserved(name, desc or ""):
                 continue
             og = (re.findall(r'property="og:image"[^>]*content="([^"]+)"', html) or re.findall(r'content="([^"]+)"[^>]*property="og:image"', html) or [""])[0]
             rmid = re.search(r"img\.fril\.jp/img/(\d+)/", og)
@@ -291,7 +292,7 @@ with sync_playwright() as p:
         it["price"] = int(jp.group(1))
         desc = item_desc(pg, t, html)
         name = re.sub(r"\s*(by メルカリ|- メルカリ).*$", "", pg.title() or "").strip() or it["title"]
-        if it["price"] < low or NG.search(name) or NG.search(desc or "") or kind_bad(name):
+        if it["price"] < low or NG.search(name) or NG.search(desc or "") or kind_bad(name) or reserved(name, desc or ""):
             continue
         photos = []
         for u in re.findall(r"https://static\.mercdn\.net/item/detail/orig/photos/%s_\d+\.jpg" % mid.group(1), html):

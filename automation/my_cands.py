@@ -15,6 +15,7 @@ import datetime as dt, json, os, random, re, sys, time, unicodedata, urllib.pars
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, timetable, cur_fx, browse_stopped
 import judge
+from judge_list_rules import reserved as _rsv
 
 # 12/17 11:46 オーナー「止めたい」：私の候補でも、ポケカなどのトレカ（カード）は探さない・出さない
 CARD = re.compile(r"\bcard\b|pokemon|digimon|yu-?gi-?oh|\bpsa\s?\d|\bholo\b|promo\b", re.I)
@@ -152,7 +153,7 @@ def matches(g, title):
         ws = [nz(w) for w in (a.get("q") or "").split() if len(w) >= 2]
         if not ws or not all(w in t for w in ws):
             return False
-    if NG.search(title):
+    if NG.search(title) or _rsv(title):   # 12/19 07:07 オーナー「C」：「〜様」「専用」の出品は外す
         return False
     mine_graded = bool(re.match(r"graded", g.get("状態") or "", re.I) or re.search(r"\b(psa|bgs|cgc)\s?\d", g["タイトル"], re.I))
     if bool(GRADED.search(title)) != mine_graded:   # 鑑定の品と鑑定なしの品は別の品
