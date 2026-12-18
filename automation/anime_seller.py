@@ -68,7 +68,7 @@ for r in pick[::step][:DETAIL]:
     r["avail"] = ea.get("estimatedAvailableQuantity")
     r["handling"] = (d.get("shippingOptions") or [{}])[0].get("maxEstimatedDeliveryDate", "")
 
-out = {"時刻": jst().strftime("%Y-%m-%d %H:%M JST"), "セラー": SELLER, "出品の番号": ITEM, "カテゴリごとの件数": totals,
+out = {"時刻": jst(), "セラー": SELLER, "出品の番号": ITEM, "カテゴリごとの件数": totals,
        "読んだ品": len(rows), "売れた数を読んだ品": sum(1 for r in rows if "sold" in r), "品": rows}
 save_json(os.path.join(ROOT, "data", "判定", "アニメセラーの分析.json"), out)
 print("書いた", len(rows), "Browse", eb.browse_n)
