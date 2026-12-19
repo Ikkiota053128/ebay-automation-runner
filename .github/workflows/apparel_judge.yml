@@ -47,7 +47,7 @@ jobs:
           pip install -q pillow >/dev/null 2>&1 || true
           python3 automation/figure_judge.py > "data_repo/data/ログ/apparel_judge.log" 2>&1 || rc=$?
           # 12/17 00:46 オーナー「今後の出品も送料の見方も同じにして！」：出したばかりの品も米国の送料 $5.99・その分値段を下げる（合計と利益は同じ）
-          SHIP_SPLIT_ALL=1 SHIP_SPLIT_N=200 python3 automation/ship_split.py >> "data_repo/data/ログ/ship_split_auto.log" 2>&1 || echo "送料を分ける（出したばかりの品）は失敗（次の回にもう一度）"
+          ECON_N=200 python3 automation/ship_econ.py >> "data_repo/data/ログ/ship_econ_auto.log" 2>&1 || echo "送料を分ける（出したばかりの品）は失敗（次の回にもう一度）"
           echo "終わり（コード $rc）。中身はデータ置き場の data/ログ/apparel_judge.log"
           exit $rc
       - name: 台帳と記録をデータ置き場に保存

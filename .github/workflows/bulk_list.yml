@@ -40,7 +40,7 @@ jobs:
           rc=0
           python3 automation/bulk_list.py > "data_repo/data/ログ/bulk_list.log" 2>&1 || rc=$?
           # 12/17 00:46 オーナー「今後の出品も送料の見方も同じにして！」：出したばかりの品も米国の送料 $5.99・その分値段を下げる（合計と利益は同じ）
-          SHIP_SPLIT_ALL=1 SHIP_SPLIT_N=200 python3 automation/ship_split.py >> "data_repo/data/ログ/ship_split_auto.log" 2>&1 || echo "送料を分ける（出したばかりの品）は失敗（次の回にもう一度）"
+          ECON_N=200 python3 automation/ship_econ.py >> "data_repo/data/ログ/ship_econ_auto.log" 2>&1 || echo "送料を分ける（出したばかりの品）は失敗（次の回にもう一度）"
           echo "終わり（コード $rc）。中身はデータ置き場の data/ログ/bulk_list.log"
           AF_NEW=1 AF_MIN=6 python3 automation/aspect_fill.py > "data_repo/data/ログ/aspect_fill_new.log" 2>&1 || echo "項目の直し（出したばかりの品）は失敗（次の回にもう一度）"
           exit $rc
