@@ -40,7 +40,7 @@ def live_models(key):
         with urllib.request.urlopen(urllib.request.Request(url, headers={"x-goog-api-key": key}), timeout=30) as r:
             d = json.loads(r.read().decode())
         _LIVE = [x["name"].split("/")[-1] for x in d.get("models", []) if "generateContent" in (x.get("supportedGenerationMethods") or [])]
-        print("使えるモデル（gemma）：", [x for x in _LIVE if "gemma" in x])
+        print("使えるモデル：", _LIVE)
     except Exception as e:
         print("モデルの一覧が読めない：", e)
     return _LIVE
@@ -58,12 +58,18 @@ def _fix_models(models, key):
     gem = sorted([x for x in live if x.startswith("gemma") and "-it" in x and "embed" not in x and "e2b" not in x and "e4b" not in x],
                  key=lambda n: (-size(n), n))
     out = []
+    # 12/19 11:24 オーナー「普通の出品して」：上限に当たった Gemini のほかに、無料で使える別の Gemini（flash の別の版）があれば Gemma より先に使う
+    extra = [x for x in live if x.startswith("gemini") and "flash" in x and not re.search(r"image|tts|audio|live|embed|preview-0[0-5]|thinking", x)]
     for m in models:
         if str(m).startswith("gemma"):
             if m in live:
                 out.append(m)
         else:
             out.append(m)
+    gi = next((i for i, x in enumerate(out) if str(x).startswith("gemma")), len(out))
+    for x in extra:
+        if x not in out:
+            out.insert(gi, x); gi += 1
     for g in gem[:3]:
         if g not in out:
             out.append(g)
