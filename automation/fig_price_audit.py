@@ -21,6 +21,8 @@ out = []
 
 def sorted_search(q, used):
     filt = "buyingOptions:{FIXED_PRICE},conditionIds:{%s}" % ("3000|4000|5000|6000" if used else "1000|1500")
+    if (f.timetable("フィギュアの判定") or {}).get("日本のセラーだけと比べる", True):
+        filt += ",itemLocationCountry:JP"
     prm = {"q": q, "filter": filt, "limit": 200, "sort": "price"}
     _, j = eb.call("GET", "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode(prm), kind="app",
                    headers={"X-EBAY-C-MARKETPLACE-ID": "EBAY_US", "X-EBAY-C-ENDUSERCTX": "contextualLocation=country=US,zip=10001"})
