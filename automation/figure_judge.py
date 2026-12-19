@@ -623,6 +623,21 @@ def make_title(g, cond):
     return base + tail
 
 
+CLEAR_NUM = re.compile(r"nendoroid|figma|mafex|revoltech|\brah\b|real action heroes", re.I)
+CLEAR_LINE = re.compile(r"s\.?h\.?\s*figuarts(?!\s*zero)|s\.?h\.?\s*monsterarts|super action statue|soul of chogokin|chogokin|metal robot|d-arts", re.I)
+
+
+def fig_clear(g, r):
+    """12/19 18:49（B）：自動で出してよい「見分けがはっきりした品」。番号で決まるライン（ねんどろいど・figma・MAFEX・リボルテックなど）は番号があること、
+    ほかは決まったライン（S.H.Figuarts・MonsterArts・超像可動・超合金魂など）とキャラクターがあること。どちらも同じ品の競合が2品以上あること（相場を見て値付けした品だけ）"""
+    ln = str(g.get("line") or "")
+    if int(r.get("競合の数") or 0) < 2:
+        return False
+    if CLEAR_NUM.search(ln):
+        return bool(g.get("number"))
+    return bool(CLEAR_LINE.search(ln) and g.get("key_character"))
+
+
 def list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d):
     """フィギュアを1品出す（bulk_list.build・list_one を使う）。返事：(sku, listingId, offerId, title)"""
     from bulk_list import build, list_one
@@ -1060,6 +1075,9 @@ def main():
                                 r.update(結論="GO（後回し）", 理由="この回の楽天・Yahoo!ショッピングの出品の上限（%d品・カナリア）" % shop_cap)
                             elif live and KIND == "apparel" and app_cap and len(listed) >= app_cap:
                                 r.update(結論="GO（後回し）", 理由="この回の出品の上限（%d品・カナリア）" % app_cap)
+                            elif live and KIND == "figure" and tt.get("はっきりした品だけ自動", False) and not fig_clear(g, r):
+                                # 12/19 18:49 オーナー「はい」（B）：見分けがまぎらわしい品（一番くじ・スケール・SPM など）は出さずに出品候補へ（オーナーが eBay で見る）
+                                r.update(結論="GO", 理由="出品候補へ（見分けがまぎらわしい品はオーナーが eBay で最安値を見る）")
                             elif live and (not GOODS or KIND == "apparel"):   # グッズ・ゲーム・トレカはドライランだけ。アパレルは 12/15 19:30 オーナー「はい」で出品の道を足した
                                 tj = timetable("判定と出品") or {}
                                 cap, never = float(tj.get("今出す売値の上限_ドル", 0) or 0), float(tj.get("出さない売値の上限_ドル", 0) or 0)

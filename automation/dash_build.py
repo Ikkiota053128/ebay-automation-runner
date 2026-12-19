@@ -131,7 +131,7 @@ def sell_cands():
         sold_n = (load_json(os.path.join(ROOT, "data", k, "売れた数.json"), {}) or {}).get("語", {}) or {}
         seen = set()
         for x in (d.get("結果") or [])[::-1]:
-            if x.get("結論") != "GO" or x.get("id") in seen:
+            if x.get("結論") != "GO" or x.get("id") in seen or x.get("SKU") or x.get("出品"):   # 自動で出した品は候補に出さない
                 continue
             w = x.get("検索語") or ""
             t = x.get("商品名") or ""
