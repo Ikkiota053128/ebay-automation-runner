@@ -28,6 +28,8 @@ def vec(url):
     im = pa._img(url)
     with torch.no_grad():
         v = model.get_image_features(**proc(images=im, return_tensors="pt"))
+        if not torch.is_tensor(v):   # 新しい transformers は出力の箱を返す
+            v = model.visual_projection(v.pooler_output) if getattr(v, "pooler_output", None) is not None else v.image_embeds
     v = v / v.norm(dim=-1, keepdim=True)
     _cache[url] = v
     return v
