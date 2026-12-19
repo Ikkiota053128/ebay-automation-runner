@@ -35,7 +35,7 @@ if TRY:
     D = os.path.join(ROOT, "data", TRY)
     cfg = {"本番": False}
     OUTP = os.path.join(ROOT, "data", "判定", TRY + "の判定.json")
-MODELS = tt.get("モデル") or ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+MODELS = tt.get("モデル") or ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemma-3-27b-it", "gemma-3-12b-it"]
 BATCH = int(tt.get("まとめて聞く_品", 20))
 N = int(os.environ.get("TRY_N") or tt.get("1回の件数", 40))
 BAD_EN = re.compile(r"custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|gk\b|garage kit|resin kit|lot\b|lot of|set of|bundle|"
@@ -124,21 +124,34 @@ elif GOODS:
         '(acrylic, keychain, badge, plush, strap, ...). "line": the goods line if any (Ichiban Kuji, Banpresto, Movic, ...), else "".\n- Use only what the title says')
 
 
-def ask(batch):
+GEMMA = [m for m in MODELS if m.startswith("gemma")]          # 12/19 09:16 オーナー「Gemini が戻ってないなら、普通に出品して」：
+GEMINI_ONLY = [m for m in MODELS if not m.startswith("gemma")]  # Gemini が上限のときは、無料の別の枠の Gemma で英語にする（あとで Gemini で直す）
+
+
+def ask(batch, models=None):
     # 12/19 07:11 オーナー「メルカリのー様など要らない名前ははぶいて！」：出品者あての言葉を外してから英語にする
     parts = PROMPT + "\n".join("### %s\n%s" % (c["id"], title_make.clean_src(c["title"])[:160]) for c in batch)
-    txt, model = gemini(parts, None, None, MODELS)
-    out, cur = {}, None
+    txt, model = gemini(parts, None, None, models or MODELS)
+    out, cur, buf = {}, None, []
+
+    def _flush():
+        if cur and cur not in out:   # 12/19：Gemma は JSON を何行かに分けて書くことがあるので、見出しから次の見出しまでをまとめて読む
+            t = re.sub(r"```(?:json)?", "", "\n".join(buf)).strip()
+            i, j = t.find("{"), t.rfind("}")
+            if i >= 0 and j > i:
+                try:
+                    out[cur] = json.loads(t[i:j + 1])
+                except Exception:
+                    pass
     for line in (txt or "").splitlines():
         m = re.match(r"^\s*#+\s*(\S+)\s*$", line)
         if m:
-            cur = m.group(1); continue
-        if cur and line.strip().startswith("{"):
-            try:
-                out[cur] = json.loads(line.strip())
-            except Exception:
-                pass
-            cur = None
+            _flush()
+            cur, buf = m.group(1), []
+            continue
+        if cur:
+            buf.append(line)
+    _flush()
     return out, model
 
 
@@ -224,12 +237,18 @@ def fallback_g(c):
         return None
     w = c.get("検索語") or ""
     fbm = load_json(os.path.join(ROOT, "data", "フィギュア", "売れた語の英語.json"), {}) or {}
-    en = fbm.get("英語", {}).get(w)
-    if not en or not w or w in (fbm.get("Geminiなしで使わない") or []):
-        return None
     jt = _nz(title_make.clean_src(c.get("title", "")))   # 12/19 07:11 出品者あての言葉を外す
-    if not all(_nz(tok) in jt for tok in w.split() if _nz(tok)):   # 仕入れ先の商品名に、売れた語の言葉が全部あるときだけ
-        return None
+    ng = set(fbm.get("Geminiなしで使わない") or [])
+    hit = lambda x: bool(x) and all(_nz(tok) in jt for tok in x.split() if _nz(tok))   # 仕入れ先の商品名に、売れた語の言葉が全部あるときだけ
+    en = fbm.get("英語", {}).get(w)
+    if not en or w in ng or not hit(w):
+        # 12/19 09:16 オーナー「Gemini が戻ってないなら、普通に出品して」：広い語（一番くじ ヒロアカ など）で見つけた品は、
+        # 言葉が全部商品名にある、もっとくわしい売れた語（一番くじ ヒロアカ 爆豪 B賞 など）の英語で見分ける（28章の売れた語の中だけ）
+        best = sorted([k for k, v in (fbm.get("英語") or {}).items() if v and k not in ng and hit(k)], key=lambda k: -len(k.split()))
+        if not best:
+            return None
+        w, en = best[0], fbm["英語"][best[0]]
+        c["_fb_word"] = w
     lo = en.lower()
     line, maker = "", ""
     for rx, ln, mk in FB_LINES:
@@ -243,7 +262,14 @@ def fallback_g(c):
     if len([m for m in must if not set(re.findall(r"[a-z0-9]+", m)) <= lt]) < 2:   # 作品・キャラクターの言葉が2つ以上ある語だけ（広い語は1品に決まらない）
         return None
     if line == "Ichiban Kuji" and not pz:   # 一番くじは賞まで分かる語だけ
-        return None
+        if len(set(re.findall(r"ラストワン|[A-HＡ-Ｈ]賞", c.get("title", "")))) > 1:   # 賞が2つ以上＝セットの疑い
+            return None
+        m = re.search(r"ラストワン|([A-HＡ-Ｈ])賞", c.get("title", ""))   # 12/19 09:16：英語に賞が無いときは、仕入れ先の商品名の賞を使う
+        if not m:
+            return None
+        pz_s = "Last One" if m.group(0).startswith("ラストワン") else m.group(1).translate(str.maketrans("ＡＢＣＤＥＦＧＨ", "ABCDEFGH"))
+        en = "%s %s Prize" % (en, pz_s)
+        pz = re.search(r"\b([A-H]|Last One) Prize\b", en, re.I)
     if line in ("Nendoroid", "figma", "MAFEX", "RAH") and not num:   # 番号のある品は番号まで分かる語だけ
         return None
     return {"_fb": True, "name_en": en, "query": en, "line": line, "maker": maker, "number": num.group(1) if num else "",
@@ -635,7 +661,7 @@ def fix_fb():
         return None
     items = list(fd.items())[:BATCH]
     try:
-        ans, _ = ask([{"id": k, "title": v["title"]} for k, v in items])
+        ans, _ = ask([{"id": k, "title": v["title"]} for k, v in items], GEMINI_ONLY)
     except Exception as e:
         print("Gemini で直す：まだ使えない", str(e)[:120])
         return False
@@ -728,9 +754,12 @@ def main():
     for i in range(0, len(cands), BATCH):
         grp = cands[i:i + BATCH]
         ans = None
-        for tries in range(0 if gem_down else 3):   # Gemini が時間切れのときは、少し待って3回まで
+        for tries in range((1 if GEMMA else 0) if gem_down else 3):   # Gemini が時間切れのときは、少し待って3回まで（Gemini が上限なら Gemma で1回）
             try:
-                ans, model = ask(grp)
+                ans, model = ask(grp, GEMMA if gem_down else None)
+                if str(model).startswith("gemma"):   # Gemma で英語にした品は、Gemini が戻ったら聞き直す
+                    for v in ans.values():
+                        v["_gemma"] = True
                 break
             except Exception as e:
                 print("Gemini に聞けなかった（%d回目）：" % (tries + 1), str(e)[:200])
@@ -898,7 +927,7 @@ def main():
                                             cond = r.get("_cond", cond)
                                         else:
                                             sku, lid, oid, title = list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d)
-                                            if g.get("_fb"):   # Gemini が戻ったら英語の名前・タイトルを直す
+                                            if g.get("_fb") or g.get("_gemma"):   # Gemini が戻ったら英語の名前・タイトルを直す
                                                 fq = os.path.join(ROOT, "data", "フィギュア", "Geminiで直す.json")
                                                 fd = load_json(fq, {}) or {}
                                                 fd[sku] = {"時刻": jst(), "title": c.get("title", ""), "説明": (c.get("説明") or "")[:1500], "cond": cond, "前のタイトル": title}
