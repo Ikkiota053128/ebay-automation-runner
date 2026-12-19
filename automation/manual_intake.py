@@ -26,6 +26,15 @@ KANA = {"ニコン": "NIKON", "キヤノン": "CANON", "キャノン": "CANON", 
         "シャープ": "SHARP", "東芝": "TOSHIBA", "京セラ": "KYOCERA", "コニカ": "KONICA", "ブロニカ": "BRONICA", "トプコン": "TOPCON"}
 
 
+def same_seller(ph):
+    """ヤフオク・Yahoo!フリマの写真のうち、1枚目と同じ出品者の場所（/users/<id>/ か /user/<id>/）の写真だけ"""
+    def who(u):
+        m = re.search(r"/(?:users?)/([0-9a-f]{20,})/", u)
+        return m.group(1) if m else None
+    first = next((who(u) for u in ph if who(u)), None)
+    return [u for u in ph if not first or who(u) == first]
+
+
 def src_of(u):
     for k, n in [("mercari.com", "メルカリ"), ("fril.jp", "ラクマ"), ("rakuma.rakuten", "ラクマ"), ("paypayfleamarket", "Yahoo!フリマ"),
                  ("auctions.yahoo", "ヤフオク"), ("rakuten.co.jp", "楽天"), ("shopping.yahoo", "Yahoo!"), ("amazon.co.jp", "Amazon"),
@@ -97,9 +106,14 @@ def read_page(pg, url):
             photos += [im] if isinstance(im, str) else [i if isinstance(i, str) else (i or {}).get("url", "") for i in (im or [])]
         photos += re.findall(r'property="og:image"\s+content="([^"]+)"', html)
         if src in ("Yahoo!フリマ", "ヤフオク"):
-            photos += re.findall(r"https://auctions\.c\.yimg\.jp/images\.auctions\.yahoo\.co\.jp/image/[^\"'\s]+?\.jpg", html)
-            photos += re.findall(r"https://auc-pctr\.c\.yimg\.jp/[^\"'\s]+", html)
-            photos += re.findall(r"https://[a-z0-9.-]*paypayfleamarket[^\"'\s]*/[^\"'\s]+?\.jpg", html)
+            # 12/19 17:19 オーナー「仕入先の写真全てつかって！」：ページの下の「ほかの品」の写真まで拾っていた（GMN-014834 は24枚のうち19枚がほかの品）。
+            # 判定と出品と同じ読み方（ほかの品へのリンクより前だけ）で集め、1枚目と同じ出品者（users/… の場所）の写真だけを使う
+            try:
+                from judge_list import more_photos
+                photos = more_photos({"url": url, "title": name, "photos": []}) or photos
+            except Exception:
+                pass
+            photos = same_seller(photos)
     seen, ph = set(), []
     for u in photos:
         u = u.replace("\\u002F", "/").split("?")[0] if "mercdn" in u or "fril.jp" in u else u.replace("\\u002F", "/")
