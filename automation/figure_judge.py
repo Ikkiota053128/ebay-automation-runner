@@ -754,8 +754,10 @@ def main():
     for i in range(0, len(cands), BATCH):
         grp = cands[i:i + BATCH]
         ans = None
-        for tries in range((1 if GEMMA else 0) if gem_down else 3):   # Gemini が時間切れのときは、少し待って3回まで（Gemini が上限なら Gemma で1回）
+        for tries in range((1 if (GEMMA and tt.get("Gemmaを使う", True)) else 0) if gem_down else 3):   # Gemini が時間切れのときは、少し待って3回まで（Gemini が上限なら Gemma で1回）
             try:
+                if gem_down and not tt.get("Gemmaを使う", True):
+                    raise RuntimeError("Gemini が上限・Gemma は使わない（12/19 11:25 オーナー「今は普通の出品して」）")
                 if gem_down and GEMMA:
                     # 12/19 オーナー「出品まだ止まってる？」：Gemma は遅く、10品まとめると時間切れになるので3品ずつ聞く
                     ans, model = {}, ""
