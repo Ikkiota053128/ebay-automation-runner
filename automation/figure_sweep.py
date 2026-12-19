@@ -136,6 +136,46 @@ from stock_watch import CART_TXT
 from judge_list import more_photos
 from judge_list_rules import reserved   # 12/19 07:07 オーナー「C」：「〜様」「専用」の出品は外す
 YFM = Polite(float(tt.get("Yahoo!フリマの間_秒", 6)), YHOST) if "Yahoo!フリマ" in SRCS else None
+# 12/19 13:12 オーナー「Yahooオークションも仕入れ先に入れて！ここも利益取りますから！ただし即購入だけ!オークションは省いて！」
+# ヤフオクは「定額」（isFixedPrice・入札0・今の値段＝即決の値段）の品だけ。Yahoo!フリマの品（isFleamarketItem）は Yahoo!フリマの道で見るので外す
+from flea_sweep import YAUC
+YAU = Polite(float(tt.get("ヤフオクの間_秒", 6)), YAUC) if "ヤフオク" in SRCS else None
+
+
+def yauc_list(html):
+    """ヤフオクの検索ページ（定額だけ fixed=1）の __NEXT_DATA__ から、すぐ買える品だけ読む。オークション（入札で値段が決まる品）は読まない。"""
+    import json as _j
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html or "", flags=re.S)
+    if not m:
+        return []
+    try:
+        its = _j.loads(m.group(1))["props"]["pageProps"]["initialState"]["search"]["items"]["listing"]["items"]
+    except Exception:
+        return []
+    out = []
+    for x in its:
+        bn = int(float(x.get("buyNowPrice") or 0)); pr = int(float(x.get("price") or 0))
+        if not x.get("isFixedPrice") or x.get("isFleamarketItem") or int(x.get("bidCount") or 0) > 0 or bn <= 0 or pr != bn:
+            continue
+        out.append({"url": "https://%s/jp/auction/%s" % (YAUC, x["auctionId"]), "title": x.get("title") or "", "price": bn,
+                    "free": bool(x.get("isFreeShipping"))})
+    return out
+
+
+def yauc_item(html):
+    """ヤフオクの商品ページの __NEXT_DATA__：出品中か・即決の値段・この品の写真・説明。"""
+    import json as _j
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html or "", flags=re.S)
+    if not m:
+        return None
+    try:
+        it = _j.loads(m.group(1))["props"]["pageProps"]["initialState"]["item"]["detail"]["item"]
+    except Exception:
+        return None
+    d = it.get("description")
+    return {"open": it.get("status") == "open", "bidorbuy": int(float(it.get("bidorbuy") or 0)),
+            "photos": [i.get("image") for i in it.get("img") or [] if str(i.get("image") or "").startswith("https://")],
+            "desc": " ".join(d) if isinstance(d, list) else str(d or "")}
 
 
 def wait():
@@ -201,6 +241,16 @@ with sync_playwright() as p:
                     out["仕入れ先ごと"]["Yahoo!フリマ"] += 1
             except Exception:
                 pass
+        if "ヤフオク" in SRCS and YAU and time.time() < T_END:
+            try:
+                code, ah = YAU.get("/search/search?p=" + urllib.parse.quote(kw) + "&s1=new&o1=d&fixed=1")
+                if code == 200:
+                    for it in yauc_list(ah):
+                        cards.append({"href": it["url"], "name": it["title"], "price": "¥%d" % it["price"], "all": "", "src": "ヤフオク", "free": it["free"]})
+                    out.setdefault("仕入れ先ごと", {}).setdefault("ヤフオク", 0)
+                    out["仕入れ先ごと"]["ヤフオク"] += 1
+            except Exception:
+                pass
         for c in cards:
             href = re.sub(r"^(https://jp\.mercari\.com/item/m\d+).*$", r"\1", c["href"].split("?")[0])
             if href in st["見た"] or any(href == x["url"] for x, _ in picked) or re.search(r"SOLD|売り切れ", c.get("all") or ""):
@@ -221,12 +271,33 @@ with sync_playwright() as p:
                 continue
             if sum(1 for x, w in picked if w == kw and x["src"] == c.get("src", "メルカリ")) >= int(tt.get("1語・1仕入れ先に選ぶ上限_件", 3)):
                 continue   # 1つの言葉で1つの仕入れ先から選びすぎない（商品ページを開くのに時間がかかり、検索が1回で終わっていた）
-            picked.append(({"title": title[:200], "price": v, "url": href, "src": c.get("src", "メルカリ")}, kw))
+            picked.append(({"title": title[:200], "price": v, "url": href, "src": c.get("src", "メルカリ"), "free": c.get("free")}, kw))
             if len(picked) >= pick_max:
                 break
     for it, kw in picked:
         if out["止めた"] or time.time() > T_END + 240:
             break
+        if it["src"] == "ヤフオク":   # ヤフオク（定額だけ）：商品ページで 出品中・即決の値段が同じ・この品の写真3枚以上 を確かめる
+            try:
+                code, ah = YAU.get(it["url"].replace("https://" + YAUC, ""))
+                st["見た"][it["url"]] = jst()
+                d = yauc_item(ah) if code == 200 else None
+                if not d or not d["open"] or d["bidorbuy"] != it["price"]:
+                    continue
+                if NG.search(it["title"]) or kind_bad(it["title"]) or reserved(it["title"]) or reserved(d["desc"][:300]):
+                    continue
+                ph = d["photos"]
+                aid = re.search(r"/auction/([a-z]?\d+)", it["url"])
+                if not aid or len(ph) < 3:
+                    continue
+                cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:", "toy": "ty:"}.get(KIND, "fg:") + aid.group(1)
+                q[cid] = {"id": cid, "title": it["title"], "price": it["price"], "url": it["url"], "photos": ph[:24],
+                          "dom": 0 if (it.get("free") or re.search(r"送料無料|送料込み|出品者負担", d["desc"])) else int(tt.get("送料別の国内送料_円", 1000)),
+                          "説明": re.sub(r"\s+", " ", d["desc"])[:1500], "src": "ヤフオク", "検索語": kw, "t": time.time()}
+                out["選んだ"].append({"商品名": it["title"][:60], "値段": it["price"], "URL": it["url"], "仕入れ先": "ヤフオク"})
+            except Exception:
+                pass
+            continue
         if it["src"] == "Yahoo!フリマ":   # Yahoo!フリマ：商品ページを読み（判定と出品と同じ読み方）、販売中とこの品の写真3枚以上を確かめる
             try:
                 code, yh = YFM.get(it["url"].replace("https://" + YHOST, ""))
