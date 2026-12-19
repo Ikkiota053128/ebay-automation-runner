@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json
 
 LINE = 0.5
+FEW = 10  # 日本の出品中がこれ以下なら比にかかわらず足す（12/19 19:36 オーナー「両方やって！」）
 eb = Ebay()
 inp = load_json(os.path.join(ROOT, "data", "判定", "売れた比べ_入力.json"), {}) or {}
 out = []
@@ -31,7 +32,7 @@ for it in inp.get("品", []):
     hit = [x for x in j.get("itemSummaries", []) if all(w in words(x.get("title") or "") for w in ws)]
     n = len(hit)
     ratio = round(sold / n, 2) if n else None
-    ok = sold >= 3 or (n == 0) or (ratio is not None and ratio >= LINE)  # 3個以上はいつも足す（比べるのは2個の品だけ）
+    ok = sold >= 3 or n <= FEW or (ratio is not None and ratio >= LINE)  # 3個以上はいつも足す（比べるのは2個の品だけ）
     out.append(dict(it, 出品中=n, 比=ratio, 足す=ok,
                     例=[(x.get("price") or {}).get("value") for x in hit[:5]]))
     print(("足す " if ok else "外す ") + f"{it.get('語')} 売れた{sold} 出品中{n} 比{ratio}")
