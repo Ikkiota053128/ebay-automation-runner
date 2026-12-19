@@ -10,7 +10,7 @@
 """
 import collections, json, math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, load_json, num, fee_extra
+from common import ROOT, load_json, num, fee_extra, list_fee
 from price_adjust import JUNK, is_acc, clean, norm
 
 RULE_OUT = re.compile(r"pokemon|pokémon|nintendo|switch|playstation|\bps[2-5]\b|game|anime|figure|sanrio|disney|gundam|"
@@ -440,7 +440,7 @@ def judge(eb, cand, profs, ship_tbl, qs, me, my_ids, fx):
     ship = ship_fedex(_w, _bx, ship_tbl["FedEx"])
     if not ship:
         return dict(r, 結論="見送り", 理由="FedExで送れない大きさ")
-    d = {"cost": cand["price"], "dom": cand.get("dom", 2000), "ship": ship, "fee": pf["手数料率"] or 0.1742,
+    d = {"cost": cand["price"], "dom": cand.get("dom", 2000), "ship": ship, "fee": list_fee(pf["手数料率"] or 0.1742),
          "duty": pf["関税率"] if pf["関税率"] is not None else 0.15, "fixed": pf["固定費"] or 0, "fx": fx}
     act = comps(eb, pf["型番"], cond, me, my_ids)
     price, how, fp = quote(act, d, qs)

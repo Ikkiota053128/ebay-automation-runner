@@ -13,7 +13,7 @@
 """
 import datetime as dt, json, os, random, re, sys, time, unicodedata, urllib.parse, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, timetable, cur_fx, browse_stopped
+from common import list_fee, ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, timetable, cur_fx, browse_stopped
 import judge
 from judge_list_rules import reserved as _rsv
 
@@ -223,7 +223,7 @@ def search(groups, out):
             for x in found:
                 if not matches(g, x["商品名"]) or any(x["url"] == y["url"] for y in ok):
                     continue
-                d = {"cost": x["値段"], "dom": 0, "ship": ship, "fee": 0.1742, "duty": duty, "fixed": 0, "fx": cur_fx()}
+                d = {"cost": x["値段"], "dom": 0, "ship": ship, "fee": list_fee(), "duty": duty, "fixed": 0, "fx": cur_fx()}
                 pr, rate = judge.profit(sell, d) if sell > 0 else (0, 0)
                 ok.append(dict(x, 利益の見込み_円=pr, 利益率=round(rate, 3)))
             ok.sort(key=lambda x: x["値段"])

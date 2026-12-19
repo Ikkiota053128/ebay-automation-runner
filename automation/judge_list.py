@@ -12,7 +12,7 @@
 import math, collections, datetime as dt, json, os, re, statistics, sys, time, urllib.parse
 import title_make
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (cur_fx, tidy_price, no_gas, best_offer_terms, hand_only, ROOT, Ebay, EbayError, err_text, now, jst, settings, timetable, notify, read_ledger, save_ledger, write_run,
+from common import (list_fee, cur_fx, tidy_price, no_gas, best_offer_terms, hand_only, ROOT, Ebay, EbayError, err_text, now, jst, settings, timetable, notify, read_ledger, save_ledger, write_run,
                     mark_started, load_json, save_json, browse_stopped, browse_stop, listing_limit_stopped, listing_limit_stop, listing_limit_left, listing_limit_spend,
                     is_limit_error)
 from price_adjust import model_of
@@ -346,7 +346,7 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
     if _ship2 is None:
         raise RuntimeError("付属品を入れるとFedExで送れない大きさ（%s）" % "・".join(_acc))
     if _ship2 > ship:
-        k = 1 - float(kind.get("手数料率", 0.1742)) - judge.fee_extra() - float(kind.get("関税率", 0.15))
+        k = 1 - list_fee(kind.get("手数料率", 0.1742)) - judge.fee_extra() - float(kind.get("関税率", 0.15))
         fp = round(fp + (_ship2 - ship) / (152 * k), 2)
         if price < fp:
             raise RuntimeError("付属品（%s）の分の送料 %d円→%d円 で最低利益の値段 $%.2f に届かない" % ("・".join(_acc), ship, _ship2, fp))
@@ -422,7 +422,7 @@ def make_payload(c, kind, cat, cond, price, fp, ship, sku):
                        "returns": pol.get("返品", "318925133011")},
           "bestOffer": None,
           "pkg": {"weightG": w, "lengthCm": l, "widthCm": wd, "heightCm": h},
-          "ledger": {"src": c["url"], "cost": c["price"], "ship": ship, "feeRate": kind.get("手数料率", 0.1742),
+          "ledger": {"src": c["url"], "cost": c["price"], "ship": ship, "feeRate": list_fee(kind.get("手数料率", 0.1742)),
                      "dutyRate": kind.get("関税率", 0.15), "fixed": 0, "dom": c.get("dom", 2000), "fx": 152,
                      "note": "GitHubの判定（%s）" % kind["名前"]}}
     if cond >= 3000:
@@ -794,7 +794,7 @@ def main():
                 else:
                     _w, _bx, _acc = judge.acc_pack(kind["重さ_g"], kind["箱"], c["title"] + " " + str(c.get("説明") or ""))   # 11/30 07:19 オーナー「付属品を送料込みで」
                     ship = judge.ship_fedex(_w, _bx, st["FedEx"])
-                    d = {"cost": c["price"], "dom": c.get("dom", 2000), "ship": ship, "fee": kind.get("手数料率", 0.1742),
+                    d = {"cost": c["price"], "dom": c.get("dom", 2000), "ship": ship, "fee": list_fee(kind.get("手数料率", 0.1742)),
                          "duty": kind.get("関税率", 0.15), "fixed": 0, "fx": cur_fx()}   # 12/13 15:58：為替は店の設定（毎日読む値）から
                     price, how, fp = judge.cost_plus(d, qs, cp_cfg) if cp else judge.quote(act, d, qs)
                     if c.get("手動") and price is None and fp:   # 手動の品：順位の線で出せなくても、利益の下限の値段（フロア）で出す

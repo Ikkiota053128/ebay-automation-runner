@@ -469,6 +469,16 @@ def read_ledger(path=None):
         return list(csv.DictReader(f))
 
 
+def list_fee(base=0.1742):
+    """12/19 18:12 オーナー「全てやって」（広告 2.2% を外す）：手数料率 0.1742 には広告の見込み 2.2% が入っている。
+    広告は eBay に止められている（SYSTEM_PAUSED）ので、店の設定 値付けの式_第5章 → 広告_売値に対する割合 との差だけ引く"""
+    try:
+        ad = float((settings().get("値付けの式_第5章") or {}).get("広告_売値に対する割合", 0.022))
+    except Exception:
+        ad = 0.022
+    return round(float(base) - max(0.0, 0.022 - ad), 4)
+
+
 def save_ledger(rows, my_cols, who):
     """控えを取る → 最新を読み直し、SKUごとに自分の列だけ合わせる → 行数が減っていたら止める。"""
     path = ledger_path()

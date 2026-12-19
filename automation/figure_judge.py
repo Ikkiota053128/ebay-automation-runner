@@ -8,7 +8,7 @@
 import urllib.parse
 import collections, json, math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger, save_ledger, now,
+from common import (list_fee, ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger, save_ledger, now,
                     best_offer_terms, listing_limit_left, listing_limit_spend, listing_limit_stopped)
 import judge, fig_box
 ACC_ONLY = re.compile(r"本体なし|本体無し|本体は付属|本体別売|交換用|布製|ケースのみ|台座のみ|パーツのみ|箱のみ|空箱")
@@ -321,6 +321,9 @@ def version_words(g):
     return out[:6]
 
 
+CHAR_STOP = {"the", "and", "with", "ver", "version", "figure", "from", "japan", "color", "special", "edition", "form", "mode"}
+
+
 def must_ok(t, g):
     # 12/19 16:20 オーナー「全部やって！」（最安値の点検 B）：「Last One Award Prize」「Ichibankuji」も同じ言葉として読む
     t = re.sub(r"(?i)\bichibankuji\b", "Ichiban Kuji", t)
@@ -395,6 +398,14 @@ def must_ok(t, g):
             return False
     if g.get("key_character") and g["key_character"].lower() not in t:
         return False
+    # 12/19 18:12 オーナー「全てやって」（名前の見分けを厳しくする）：キャラクター名の言葉がそろわない品は同じ品と数えない
+    # （「Dark Masked Saiyan」の key_character「Saiyan」だけで、ゴクウブラック・ゴテンクス・ブロリーまで同じ品にしていた）。
+    # 3語以上の名前は1語欠けまで（Dark/Crimson/Red のような言いかえを許す）、2語以下は key_character で足りる
+    cw = [w for w in re.findall(r"[a-z0-9]+", (g.get("character") or "").lower()) if len(w) >= 3 and w not in CHAR_STOP]
+    if len(cw) >= 3:
+        hit = sum(1 for w in cw if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(w), t))
+        if hit < len(cw) - 1:
+            return False
     if g.get("prize"):
         p = re.escape(g["prize"].lower())
         if not re.search(r"(prize\s*%s\b|\b%s\s*prize|\b%s賞)" % (p, p, p), t):
@@ -955,7 +966,7 @@ def main():
                         r["作品名の確かめ"] = "競合に「%s」が無い" % g["series"]
                 w, box = size_of(c, g)
                 ship = judge.ship_fedex(w, box, st_tbl)
-                d = {"cost": c["price"], "dom": c.get("dom", 0), "ship": ship or 0, "fee": 0.1742, "duty": duty_rate(), "fixed": 0, "fx": cur_fx()}
+                d = {"cost": c["price"], "dom": c.get("dom", 0), "ship": ship or 0, "fee": list_fee(), "duty": duty_rate(), "fixed": 0, "fx": cur_fx()}
                 r.update(状態="新品" if cond < 3000 else "中古", 競合の数=len(comps), 競合=comps[:5],
                          カテゴリ=collections.Counter(cats).most_common(1)[0][0] if cats else "", 送料=ship)
                 if MANUAL:   # 手動の品は見送りにしない：競合が無ければコストプラス、届かなければ利益の下限の値段（12/12 09:28・12/15 08:57）
