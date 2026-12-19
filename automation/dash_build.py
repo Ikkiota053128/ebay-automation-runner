@@ -117,6 +117,35 @@ def pr_rate(p, py, r, cfg):
         return None
 
 
+def sell_cands():
+    """12/19 12:30 オーナー「過去に渡した言葉…利益が出る、売れそうな商品は出品候補に上げて」→「管理画面の候補に並べるだけ」：
+    アニメグッズ・ゲーム・おもちゃと本の判定（ドライラン）で GO の品のうち、売れた言葉で見つけて（28章）商品名が売れた言葉に合う品だけ。"""
+    out = []
+    try:
+        import sold_match as sm
+    except Exception:
+        sm = None
+    for k in ["アニメグッズ", "ゲーム", "おもちゃと本"]:
+        words = set((load_json(os.path.join(ROOT, "data", k, "売れた検索語.json"), {}) or {}).get("語", []))
+        d = load_json(os.path.join(ROOT, "data", "判定", k + "の判定.json"), {}) or {}
+        seen = set()
+        for x in (d.get("結果") or [])[::-1]:
+            if x.get("結論") != "GO" or x.get("id") in seen:
+                continue
+            w = x.get("検索語") or ""
+            t = x.get("商品名") or ""
+            if w not in words:
+                continue
+            if sm and (not sm.ok(w, t) or sm.other_kind(w, t)):
+                continue
+            seen.add(x.get("id"))
+            out.append({"種類": k, "url": x.get("url"), "商品名": t, "検索語": w, "仕入値": x.get("仕入値"),
+                        "値段": x.get("値段"), "決め方": x.get("値段の決め方"), "利益": x.get("利益"),
+                        "利益率": x.get("利益率"), "競合の数": x.get("競合の数"), "時刻": x.get("時刻")})
+    out.sort(key=lambda r: -float(r.get("利益") or 0))
+    return out[:200]
+
+
 def build():
     cfg = settings()
     led = read_ledger()
@@ -191,6 +220,7 @@ def build():
         "仕入れ先": by_src, "品": items, "仕事": runs,
         "売れそう": [dict(x, 確認=({r["SKU"]: r for r in led}.get(x.get("SKU"), {}) or {}).get("最後に仕入元を確認した日時", "")) for x in (load_json(os.path.join(ROOT, "data", "判定", "売れそう.json"), {}) or {}).get("上位", [])],
         "私の候補": (load_json(os.path.join(ROOT, "data", "判定", "私の候補.json"), {}) or {}).get("品", [])[:200],   # 12/17 10:39 オーナー「私専用候補のらんつくって！」
+        "出品候補": sell_cands(),
         "改善案": (load_json(os.path.join(ROOT, "data", "判定", "改善案.json"), {}) or {}).get("品", [])[:100],
         "見送りの理由": sorted(reasons.items(), key=lambda x: -x[1])[:15],
         "為替": {"今の値": fx.get("今の値"), "使う値": fx.get("使う値"), "時刻": fx.get("時刻"), "値付けに使う": bool(f5.get("為替は毎日読んだ値")),
