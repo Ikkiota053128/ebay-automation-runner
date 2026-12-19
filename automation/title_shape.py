@@ -16,7 +16,7 @@ def take(t, pat):
         return t, ""
     return (t[:m.start()] + " " + t[m.end():]), m.group(1)
 
-def shape(cur, e=None, jp=""):
+def shape(cur, e=None, jp="", style="maker"):
     """並べ直したタイトルと、メモ（並べ直さなかったときの理由）を返す。e=英語の見分け（Gemini）・jp=仕入れ先の商品名"""
     cur = (cur or "").strip()
     e = e or {}
@@ -78,7 +78,14 @@ def shape(cur, e=None, jp=""):
         if ch:
             t, cha = take(t, re.escape(ch))
     rest = re.sub(r"\s+", " ", t).strip(" -,/")
-    head = [w for w in [maker if maker and not re.search(re.escape(maker), kuji + front, re.I) else "", kuji, front, ser, kti, pz, cha] if w]
+    mk_w = maker if maker and not re.search(re.escape(maker), kuji + front, re.I) else ""
+    if style == "chara":   # 12/19 15:12 オーナー「試して！」：売れた品の形（作品 → キャラクター → 賞 → ライン → くじ → メーカー）。80文字を超えたらメーカー、次にくじの言葉を外す
+        if not (ser and cha):
+            return title_make.no_waste(cur), {"作品かキャラが読めないので並べ直さない": True}
+        head = [w for w in [ser, kti, cha] if w] + ([rest] if rest else []) + [w for w in [pz, front, kuji, mk_w] if w]
+        rest = ""   # 残りの言葉（Super Saiyan 4・Kid など）はキャラクターのすぐあと
+    else:
+        head = [w for w in [mk_w, kuji, front, ser, kti, pz, cha] if w]
     body = " ".join(head + ([rest] if rest else []) + ([back] if back else []))
     if any(c.lower() in ("unopened", "sealed") for c in conds):
         conds = [c for c in conds if c.lower() not in ("opened", "displayed", "loose")]
@@ -90,10 +97,16 @@ def shape(cur, e=None, jp=""):
             body += " " + v
     new = re.sub(r"\s+", " ", " ".join([body] + tailw)).strip() + " Japan"
     new = title_make.no_waste(new)
+    dropped = []
+    if style == "chara":
+        for w in [mk_w, kuji]:
+            if len(new) > 80 and w:
+                new = title_make.no_waste(re.sub(r"\s+", " ", new.replace(w, " ", 1)).strip()); dropped += w.lower().split()
     # 今のタイトルの言葉が消えていないか（Used・From・Japan は外してよい）
     def words(s): return [w.lower().strip(",.!()") for w in s.split() if w.lower().strip(",.!()") not in ("used", "from", "japan", "")]
     cw, nw = words(cur), words(new)
     lost = [w for w in set(cw) if cw.count(w) > nw.count(w) and not (w in nw)]
+    lost = [w for w in lost if w not in dropped]
     if lost or len(new) > 80:
         # 消える言葉があるときは並べ直さず、最後を Japan にするだけ
         new2 = title_make.no_waste(cur)
