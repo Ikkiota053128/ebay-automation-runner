@@ -26,10 +26,55 @@ SKIP = []
 NA = re.compile(r"(?i)^(does not apply|not applicable|n/?a|na|unknown|not specified|none|-|不明)$")
 
 
+_LIVE = None
+
+
+def live_models(key):
+    """12/19 オーナー「Geminiが戻ってないなら普通に出品して」：Gemma の名前が変わっても使えるよう、使えるモデルの一覧を1回だけ読む（無料・読むだけ）。"""
+    global _LIVE
+    if _LIVE is not None:
+        return _LIVE
+    _LIVE = []
+    try:
+        url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"x-goog-api-key": key}), timeout=30) as r:
+            d = json.loads(r.read().decode())
+        _LIVE = [x["name"].split("/")[-1] for x in d.get("models", []) if "generateContent" in (x.get("supportedGenerationMethods") or [])]
+        print("使えるモデル（gemma）：", [x for x in _LIVE if "gemma" in x])
+    except Exception as e:
+        print("モデルの一覧が読めない：", e)
+    return _LIVE
+
+
+def _fix_models(models, key):
+    if not any(str(m).startswith("gemma") for m in models):
+        return models
+    live = live_models(key)
+    if not live:
+        return models
+    def size(n):
+        m = re.search(r"(\d+)b", n)
+        return int(m.group(1)) if m else 0
+    gem = sorted([x for x in live if x.startswith("gemma") and "-it" in x and "embed" not in x and "e2b" not in x and "e4b" not in x],
+                 key=lambda n: (-size(n), n))
+    out = []
+    for m in models:
+        if str(m).startswith("gemma"):
+            if m in live:
+                out.append(m)
+        else:
+            out.append(m)
+    for g in gem[:3]:
+        if g not in out:
+            out.append(g)
+    return out
+
+
 def gemini(prompt, img, mime, models, parts=None):
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
         raise RuntimeError("鍵なし")
+    models = _fix_models(list(models), key)
     parts = parts or [{"text": prompt}]
     if img and len(parts) == 1:
         parts.append({"inline_data": {"mime_type": mime, "data": base64.b64encode(img).decode()}})

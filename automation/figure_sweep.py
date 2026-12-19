@@ -216,7 +216,8 @@ with sync_playwright() as p:
                 continue
             m = NG.search(title) or kind_bad(title) or reserved(title)
             if m:
-                out["外した"][m.group(0)] = out["外した"].get(m.group(0), 0) + 1
+                k = m.group(0) if hasattr(m, "group") else str(m)
+                out["外した"][k] = out["外した"].get(k, 0) + 1
                 continue
             if sum(1 for x, w in picked if w == kw and x["src"] == c.get("src", "メルカリ")) >= int(tt.get("1語・1仕入れ先に選ぶ上限_件", 3)):
                 continue   # 1つの言葉で1つの仕入れ先から選びすぎない（商品ページを開くのに時間がかかり、検索が1回で終わっていた）
