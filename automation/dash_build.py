@@ -125,7 +125,7 @@ def sell_cands():
         import sold_match as sm
     except Exception:
         sm = None
-    for k in ["アニメグッズ", "ゲーム", "おもちゃと本"]:
+    for k in ["フィギュア", "アニメグッズ", "ゲーム", "おもちゃと本"]:   # 12/19 18:17 オーナー「Aやってみよう！」：フィギュアも自動で出さず候補に並べる
         words = set((load_json(os.path.join(ROOT, "data", k, "売れた検索語.json"), {}) or {}).get("語", []))
         d = load_json(os.path.join(ROOT, "data", "判定", k + "の判定.json"), {}) or {}
         sold_n = (load_json(os.path.join(ROOT, "data", k, "売れた数.json"), {}) or {}).get("語", {}) or {}
@@ -150,7 +150,7 @@ def sell_cands():
                         "売れた根拠": ("Terapeak 30日で%d個売れた（%s に記録）" % (sn["個"], sn.get("日", "?"))) if sn.get("個") else "Terapeak 30日で2個以上売れた（オーナーが送ったスクショ・数は記録なし）",
                         "種類": k, "url": x.get("url"), "商品名": t, "検索語": w, "仕入値": x.get("仕入値"),
                         "値段": x.get("値段"), "決め方": x.get("値段の決め方"), "利益": x.get("利益"),
-                        "利益率": x.get("利益率"), "競合の数": x.get("競合の数"), "時刻": x.get("時刻")})
+                        "利益率": x.get("利益率"), "競合の数": x.get("競合の数"), "時刻": x.get("時刻"), "eBay検索": x.get("eBay検索") or ("https://www.ebay.com/sch/i.html?" + __import__("urllib.parse").parse.urlencode({"_nkw": ((x.get("英語") or {}).get("query") or t[:40]), "LH_BIN": 1, "_sop": 15, "LH_PrefLoc": 99, "_salic": 104, "LH_LocatedIn": 1}))})
     out.sort(key=lambda r: -float(r.get("利益") or 0))
     return out[:200]
 

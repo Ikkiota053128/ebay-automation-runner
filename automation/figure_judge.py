@@ -914,6 +914,11 @@ def main():
         for c in grp:
             g = ans.get(c["id"])
             r = {"id": c["id"], "url": c["url"], "仕入値": c["price"], "商品名": c["title"][:80], "英語": g or {}, "検索語": c.get("検索語") or ""}
+            try:   # 12/19 18:17 オーナー「Aやってみよう！」：オーナーが最安値を見る eBay の検索（教科書：短い言葉・価格＋送料の安い順・発送元が日本）
+                _q = (loose_q(g) if KIND == "figure" else (g or {}).get("query")) or c["title"][:40]
+                r["eBay検索"] = "https://www.ebay.com/sch/i.html?" + urllib.parse.urlencode({"_nkw": _q, "LH_BIN": 1, "_sop": 15, "LH_PrefLoc": 99, "_salic": 104, "LH_LocatedIn": 1})
+            except Exception:
+                pass
             if KIND == "apparel" and re.search(r"時計|ウォッチ|watch|クロック", c["title"] + " " + str((g or {}).get("name_en", "")), re.I):
                 r.update(結論="見送り", 理由="時計（12/15 08:34 カメラ・時計は出さない）"); res.append(r); continue
             if not g:
