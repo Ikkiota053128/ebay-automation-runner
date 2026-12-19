@@ -448,6 +448,54 @@ def loose_q(g):
     return q if len(q) >= 8 else g.get("query", "")
 
 
+_LM_BAD = re.compile(r"custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|garage kit|resin|lot\b|lot of|set of|bundle|\bset\b|"
+                     r"junk|broken|parts only|for parts|box only|empty box|no figure|acrylic|keychain|key chain|\bcard\b|tcg|union arena|weiss|"
+                     r"badge|sticker|poster|towel|rubber|peg|adapter|socket|wig|cosplay|patch|novel|amiibo|funko|code\b|charm|mascot", re.I)
+
+
+def loose_market(eb, g, me, my_ids):
+    """12/19 12:22 オーナー「1と2」：競合なしの品を、作品＋キャラクター＋賞のゆるい見分けで探し、同じ品のいちばん安い値段（送料込み）を返す。
+    キャラクターの言葉と賞が全部タイトルにあり、カード・部品・セットなどの言葉が無い品だけ。見つからなければ None"""
+    char = str(g.get("key_character") or g.get("character") or "")
+    cw = [w for w in re.findall(r"[A-Za-z0-9]+", char) if len(w) >= 3][:2]
+    if not cw:
+        return None
+    prize = str(g.get("prize") or "").strip()
+    qs = [" ".join(x for x in [g.get("line") or "", g.get("series") or "", char, ("%s Prize" % prize) if prize else ""] if x),
+          " ".join(x for x in [g.get("series") or "", char] if x)]
+    best = None
+    for q in qs:
+        if len(q) < 6:
+            continue
+        try:
+            items = eb.browse(q, "buyingOptions:{FIXED_PRICE}")
+        except Exception:
+            continue
+        for it in items:
+            t = it.get("title", "")
+            if (it.get("seller") or {}).get("username", "").lower() == me or str(it.get("legacyItemId", "")) in my_ids:
+                continue
+            tl = t.lower()
+            if not all(w.lower() in tl for w in cw) or _LM_BAD.search(t) or BAD_EN.search(t) or JUNK.search(t):
+                continue
+            if prize:
+                if prize.lower().startswith("last"):
+                    if not re.search(r"last ?one", t, re.I):
+                        continue
+                elif not re.search(r"\b%s ?prize\b|\bprize ?%s\b" % (re.escape(prize), re.escape(prize)), t, re.I):
+                    continue
+            if not re.search(r"figure|figurine|statue|masterlise|sofubi|clock|nendoroid|figma", t, re.I):
+                continue
+            p = float((it.get("price") or {}).get("value") or 0)
+            so = it.get("shippingOptions") or []
+            sh = float(so[0]["shippingCost"].get("value") or 0) if so and so[0].get("shippingCost") else 0.0
+            if p and (best is None or p + sh < best["最安"]):
+                best = {"最安": round(p + sh, 2), "タイトル": t, "id": it.get("legacyItemId")}
+        if best:
+            break
+    return best
+
+
 def new_min(eb, g, me, my_ids):
     """12/17 19:48 オーナー「はい」：同じ品の新品のいちばん安い値段（送料込み）。中古はこれより高くしない。見つからなければ None"""
     try:
@@ -887,6 +935,15 @@ def main():
                     else:   # 12/18 21:19 オーナー「教科書の人通りやって！」：競合が無い品は教科書 第5章のコストプラス
                         price, how, fp = judge.cost_plus(d, qs, (s.get("値付けの式_第5章") or {}))
                         how = "競合なし・" + how
+                        # 12/19 12:22 オーナー「1と2」：競合なしでも、見分けを少しゆるめて同じ品を探す。
+                        # 同じ品の最安がフロアより安ければ出さない。フロア以上なら最安−$1 まで下げる（コストプラスのほうが安ければそのまま）
+                        lm = loose_market(eb, g, me, my_ids) if price is not None else None
+                        if lm:
+                            r["ゆるめた同じ品"] = lm
+                            if fp and lm["最安"] < fp:
+                                price, how = None, "見送り：ゆるめて探した同じ品の最安 $%.2f がフロア $%.2f より安い（%s）" % (lm["最安"], fp, lm["タイトル"][:60])
+                            elif price > lm["最安"] - 1:
+                                price, how = round(max(fp or 0, lm["最安"] - 1), 2), how + "→ゆるめて探した同じ品の最安 $%.2f −$1" % lm["最安"]
                     if price is not None and KIND == "figure" and cond >= 3000:   # 12/17 19:48：中古は同じ品の新品の最安（送料込み）−$1 より高くしない
                         nm = new_min(eb, g, me, my_ids)
                         if nm:
