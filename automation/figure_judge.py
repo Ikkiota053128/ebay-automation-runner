@@ -288,6 +288,9 @@ VW_STOP = {"figure", "figures", "japan", "japanese", "new", "used", "complete", 
 def browse_both(eb, q, filt, limit=100, category=None):
     """12/19 16:20 オーナー「全部やって！」（最安値の点検 A）：関連の高い順（100品）に加えて、送り先アメリカの「安い順」（200品）も読んで合わせる。
     関連の高い順だけだと、安い同じ品が100品の外にあると見落とす（GFG-014631 など）。"""
+    # 12/19 16:27 オーナー（教科書の最安値チェック）：「なるべく日本人セラーの商品を見る。他の国のセラーはほとんどライバルにならない」→ 出品の場所が日本の品だけと比べる
+    if (timetable("フィギュアの判定") or {}).get("日本のセラーだけと比べる", True) and "itemLocationCountry" not in filt:
+        filt = filt + ",itemLocationCountry:JP"
     items = eb.browse(q, filt, limit, category) if category else eb.browse(q, filt, limit)
     try:
         prm = {"q": q, "filter": filt, "limit": 200, "sort": "price"}
@@ -494,10 +497,22 @@ def loose_q(g):
         return g.get("query", "")
     """12/17 19:36：検索の言葉は、ライン・作品・キャラクター・賞・番号・くじのシリーズ名だけ（MASTERLISE・figure などの言葉を入れると、
     その言葉の無い安い同じ品が検索に出ず、最安を見落としていた）"""
-    ps = [g.get("line"), g.get("series"), g.get("character") or g.get("key_character"), ("%s Prize" % g["prize"]) if g.get("prize") else "",
-          g.get("number"), g.get("kuji_title")]
-    q = re.sub(r"\s+", " ", " ".join(str(x) for x in ps if x)).strip()
-    return q if len(q) >= 8 else g.get("query", "")
+    # 12/19 16:27 オーナー（教科書）：「キーワードはなるべく短く。多すぎると検索結果がうまく表示されない」→ 短い言葉で探し、安い順（送料込み）に並べて、
+    # 同じ品かどうかは must_ok（作品・キャラ・賞・番号・版の言葉）で決める
+    ln = str(g.get("line") or "")
+    ch = str(g.get("key_character") or g.get("character") or "")
+    ser = " ".join(re.findall(r"[A-Za-z0-9'!]+", str(g.get("series") or ""))[:2])
+    if g.get("number") and re.search(r"nendoroid|figma|mafex|revoltech|s\.h\.", ln, re.I):
+        ps = [ln, g.get("number"), ch]
+    else:
+        lw = "" if re.search(r"ichiban kuji|^\s*(scale|extra|prize|complete|pvc)?\s*figure\s*$", ln, re.I) else ln
+        ps = [lw, ser, ch, ("Last One" if "last one" in str(g.get("prize") or "").lower() else ("%s Prize" % g["prize"]) if g.get("prize") else "")]
+    seen, ws = set(), []
+    for w in " ".join(str(x) for x in ps if x).split():
+        if w.lower() not in seen:
+            seen.add(w.lower()); ws.append(w)
+    q = " ".join(ws)
+    return q if len(q) >= 6 else g.get("query", "")
 
 
 _LM_BAD = re.compile(r"custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|garage kit|resin|lot\b|lot of|set of|bundle|\bset\b|"
