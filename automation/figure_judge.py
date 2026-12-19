@@ -561,7 +561,7 @@ def list_figure(eb, loc, c, r, g, cond, price, fp, ship, w, box, d):
     try:   # 12/19 07:21 オーナー「今後もこのような並びでタイトル決めて、出品していって！ルールブックに入れて！」（21章）：
         # メーカー → 一番くじ・Nendoroid・figma など → 作品（くじの名前まで）→ 賞 → キャラクター → MASTERLISE など → Figure → 状態 → Japan
         import title_shape
-        title = title_shape.shape(title, g, c.get("title", ""))[0]
+        title = title_shape.shape(title, g, c.get("title", ""), style="chara")[0]
     except Exception:
         pass
     for k in (g.get("line"), g.get("key_character")):   # 英語の名前に、シリーズとキャラクターが入っているか（同じ品の見分けに使った言葉）
@@ -650,7 +650,7 @@ def list_manual(eb, loc, c, r, g, cond, price, fp, ship, w, box, d, cat):
         pass
     try:   # 12/19 07:21 オーナー「今後もこのような並びでタイトル決めて」（21章・作品名が読めない品は並べ直さない）
         import title_shape
-        title = title_shape.shape(title, g, c.get("title", ""))[0]
+        title = title_shape.shape(title, g, c.get("title", ""), style="chara")[0]
     except Exception:
         pass
     photos = [str(u).replace("&amp;", "&").replace(";", "%3B") for u in c.get("photos") or [] if str(u).startswith("https://")]   # eBay は写真のアドレスの「;」を受け付けない
@@ -730,7 +730,7 @@ def fix_fb():
             pass
         try:   # 12/19 07:21 オーナー「今後もこのような並びでタイトル決めて」（21章）
             import title_shape
-            title = title_shape.shape(title, g, v.get("title", ""))[0]
+            title = title_shape.shape(title, g, v.get("title", ""), style="chara")[0]
         except Exception:
             pass
         title = title_make.no_waste(title)
