@@ -87,7 +87,7 @@ def gemini(prompt, img, mime, models, parts=None):
           req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % m, data=body,
                                        headers={"Content-Type": "application/json", "x-goog-api-key": key})
           try:
-              with urllib.request.urlopen(req, timeout=90) as r:
+              with urllib.request.urlopen(req, timeout=240 if str(m).startswith("gemma") else 90) as r:
                   d = json.loads(r.read().decode())
               return "".join(p.get("text", "") for p in ((d.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])), m
           except urllib.error.HTTPError as e:

@@ -756,7 +756,19 @@ def main():
         ans = None
         for tries in range((1 if GEMMA else 0) if gem_down else 3):   # Gemini が時間切れのときは、少し待って3回まで（Gemini が上限なら Gemma で1回）
             try:
-                ans, model = ask(grp, GEMMA if gem_down else None)
+                if gem_down and GEMMA:
+                    # 12/19 オーナー「出品まだ止まってる？」：Gemma は遅く、10品まとめると時間切れになるので3品ずつ聞く
+                    ans, model = {}, ""
+                    for j in range(0, len(grp), 3):
+                        try:
+                            a_, model = ask(grp[j:j + 3], GEMMA)
+                            ans.update(a_)
+                        except Exception as e2:
+                            print("Gemma に聞けなかった：", str(e2)[:160])
+                    if not ans:
+                        raise RuntimeError("Gemma で1品も答えが無い")
+                else:
+                    ans, model = ask(grp, None)
                 if str(model).startswith("gemma"):   # Gemma で英語にした品は、Gemini が戻ったら聞き直す
                     for v in ans.values():
                         v["_gemma"] = True
