@@ -125,13 +125,14 @@ def sell_cands():
         import sold_match as sm
     except Exception:
         sm = None
+    acted = set((load_json(os.path.join(ROOT, "data", "手動", "押した.json"), {}) or {}).keys())   # 12/19 20:54 出品する・出品しないを押した品は出さない
     for k in ["フィギュア", "アニメグッズ", "ゲーム", "おもちゃと本"]:   # 12/19 18:17 オーナー「Aやってみよう！」：フィギュアも自動で出さず候補に並べる
         words = set((load_json(os.path.join(ROOT, "data", k, "売れた検索語.json"), {}) or {}).get("語", []))
         d = load_json(os.path.join(ROOT, "data", "判定", k + "の判定.json"), {}) or {}
         sold_n = (load_json(os.path.join(ROOT, "data", k, "売れた数.json"), {}) or {}).get("語", {}) or {}
         seen = set()
         for x in (d.get("結果") or [])[::-1]:
-            if x.get("結論") != "GO" or x.get("id") in seen or x.get("SKU") or x.get("出品"):   # 自動で出した品は候補に出さない
+            if x.get("結論") != "GO" or x.get("id") in seen or x.get("SKU") or x.get("出品") or x.get("url") in acted:   # 自動で出した品は候補に出さない
                 continue
             w = x.get("検索語") or ""
             t = x.get("商品名") or ""

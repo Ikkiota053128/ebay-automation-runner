@@ -799,9 +799,17 @@ def main():
                     price, how, fp = judge.cost_plus(d, qs, cp_cfg) if cp else judge.quote(act, d, qs)
                     if c.get("手動") and price is None and fp:   # 手動の品：順位の線で出せなくても、利益の下限の値段（フロア）で出す
                         price, how = math.ceil(fp * 100 - 1e-6) / 100, "手動：利益の下限の値段（%s）" % how
+                    _op = None
+                    try:   # 12/19 20:54 オーナー「相場と会わない場合は私が金額をきめる…赤字のばあいは見送り」
+                        _oy = float(c.get("オーナーの値段_円") or 0) if c.get("手動") else 0
+                        _op = round(_oy / cur_fx(), 2) if _oy > 0 else None
+                    except Exception:
+                        _op = None
+                    if _op:
+                        price, how = _op, "オーナーの金額 $%.2f" % _op
                     # 12/13 15:58（zaiko の指示書）：利益率の上限より高くしない・$xx.99 にそろえる（店の設定で入れたときだけ）
                     _cr = (settings().get("値付けの式_第5章", {}) or {}).get("利益率の上限")
-                    if price is not None:
+                    if price is not None and not _op:
                         _cap = None
                         if _cr:
                             lo, hi = (fp or 1.0), max(price, (fp or 1.0)) * 3
@@ -826,7 +834,9 @@ def main():
                     else:
                         py, pr = judge.profit(price, d)
                         r.update(値段=price, 利益=py, 利益率=round(pr, 4))
-                        if py < qs["floorYen"] or pr < qs["floorRate"] - 1e-9:
+                        if _op and py < 0:
+                            r.update(結論="見送り", 理由="オーナーの金額 $%.2f では赤字（%s円）" % (_op, format(int(py), ",")))
+                        elif not _op and (py < qs["floorYen"] or pr < qs["floorRate"] - 1e-9):
                             r.update(結論="見送り", 理由="利益の条件を満たさない")
                         elif c.get("写真ファイル") and len(c["写真ファイル"]) < int(tt.get("写真の最低枚数", 3)):
                             r.update(結論="人に返す", 理由="送られた写真が%d枚未満" % int(tt.get("写真の最低枚数", 3)))

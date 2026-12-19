@@ -172,6 +172,8 @@ if __name__ == "__main__":
                     c, why = read_page(pg, u)
                 except Exception as e:
                     c, why = None, "ページを開けない：%s" % type(e).__name__
+            if c and a.get("オーナーの値段_円"):   # 12/19 20:54 オーナーが出品候補で決めた金額
+                c["オーナーの値段_円"] = a["オーナーの値段_円"]
             if c and c.get("型番なし"):
                 nq[c["id"]] = c
                 ok.append("・%s ¥%s（%s・型番なし → 英語の名前で判定）" % (c["title"][:40], format(c["price"], ","), c["src"]))

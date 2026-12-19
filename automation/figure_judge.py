@@ -286,6 +286,15 @@ VW_STOP = {"figure", "figures", "japan", "japanese", "new", "used", "complete", 
            "max", "factory", "kaiyodo", "medicos", "aniplex", "tamashii", "nations"}
 
 
+def owner_usd(c):
+    """12/19 20:54：出品候補でオーナーが決めた金額（円 → ドル。為替は値付けの為替）"""
+    try:
+        y = float(c.get("オーナーの値段_円") or 0)
+        return round(y / cur_fx(), 2) if y > 0 else None
+    except Exception:
+        return None
+
+
 def browse_both(eb, q, filt, limit=100, category=None):
     """12/19 16:20 オーナー「全部やって！」（最安値の点検 A）：関連の高い順（100品）に加えて、送り先アメリカの「安い順」（200品）も読んで合わせる。
     関連の高い順だけだと、安い同じ品が100品の外にあると見落とす（GFG-014631 など）。"""
@@ -1000,6 +1009,9 @@ def main():
                     else:
                         price, how, fp = judge.cost_plus(d, qs, cp_cfg)
                         how = "手動：競合なし・コストプラス（%s）" % how
+                    _op = owner_usd(c)   # 12/19 20:54 オーナー「相場と会わない場合は私が金額をきめる…赤字のばあいは見送り」
+                    if _op:
+                        price, how = _op, "オーナーの金額 $%.2f" % _op
                     r.update(値段=price, 値段の決め方=how, フロア=fp)
                     if not ship:
                         r.update(結論="見送り", 理由="送料が出せない大きさ")
@@ -1008,7 +1020,9 @@ def main():
                     else:
                         py, pr = judge.profit(price, d)
                         r.update(利益=py, 利益率=round(pr, 4), 結論="GO")
-                        if pr > float(tt.get("利益率が高すぎる線", 0.4)):   # 25章⑥（手動の品も止めて知らせる）
+                        if _op and py < 0:
+                            r.update(結論="見送り", 理由="オーナーの金額 $%.2f では赤字（%s円）" % (_op, format(int(py), ",")))
+                        elif not _op and pr > float(tt.get("利益率が高すぎる線", 0.4)):   # 25章⑥（手動の品も止めて知らせる・オーナーの金額は外す）
                             r.update(結論="見送り", 理由="利益率 %.0f%% が高すぎる（読みまちがいの疑い・25章⑥）" % (pr * 100))
                         if live and r["結論"] == "GO":
                             try:
