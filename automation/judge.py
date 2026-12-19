@@ -285,6 +285,13 @@ def _comps(eb, model, cond, me, my_ids, cats=None, cat=None):
     """同じ型番・同じ状態・即決・送料込み（米国の買い手に見える送料）。値段の調整と同じ外し方。返事：送料込みの値段（安い順）
     cats にリストを渡すと、残った競合の一番下のカテゴリ（leafCategoryIds）を入れる"""
     filt = "buyingOptions:{FIXED_PRICE},conditionIds:{%s}" % ("1000|1500" if cond < 3000 else "3000|4000|5000|6000")
+    # 12/19 16:59 オーナー「はい」：型番の品（手動・値段の調整）も日本のセラーだけと比べる（フィギュアと同じ・時刻表 フィギュアの判定 → 日本のセラーだけと比べる）
+    try:
+        from common import timetable as _tt
+        if (_tt("フィギュアの判定") or {}).get("日本のセラーだけと比べる", True):
+            filt += ",itemLocationCountry:JP"
+    except Exception:
+        pass
     items = eb.browse(model, filt, category=cat) if cat else eb.browse(model, filt)
     md = norm(model)
     out = []
