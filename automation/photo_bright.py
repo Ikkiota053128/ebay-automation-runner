@@ -39,11 +39,47 @@ def square(im, fill=0.9):
     return can
 
 
+def trim(im, limit=0.55, pad=0.08, min_side=500):
+    """12/19 17:40 オーナー「余白の広い写真だけ、正方形にせず余白を少し切る」：背景が一色（4すみが同じ色）で、品が写真の広さの limit 未満の写真だけ、
+    品のまわりに少し（品の大きさの pad）残して切る。形（縦横の比）は元の写真のまま（正方形にしない）。切ったあとの長い辺が min_side 未満になるなら切らない"""
+    from PIL import Image, ImageChops
+    w, h = im.size
+    cs = [im.getpixel(p) for p in ((1, 1), (w - 2, 1), (1, h - 2), (w - 2, h - 2))]
+    bg = tuple(sorted(c[i] for c in cs)[1] for i in range(3))
+    if max(abs(a - b) for c in cs for a, b in zip(c, bg)) > 40:
+        return im
+    diff = ImageChops.difference(im, Image.new("RGB", im.size, bg)).convert("L").point(lambda v: 255 if v > 30 else 0)
+    bb = diff.getbbox()
+    if not bb:
+        return im
+    bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+    if bw * bh < 0.04 * w * h or bw * bh >= limit * w * h:
+        return im   # 品が小さすぎる（読みまちがい）か、もう十分大きい
+    x0, y0, x1, y1 = bb[0] - bw * pad, bb[1] - bh * pad, bb[2] + bw * pad, bb[3] + bh * pad
+    cw, ch = x1 - x0, y1 - y0
+    r = w / h   # 元の写真の縦横の比にそろえる（足りない方向を広げる）
+    if cw / ch < r:
+        cw = ch * r
+    else:
+        ch = cw / r
+    if max(cw, ch) < min_side:   # 切ると小さくなりすぎる品は、長い辺を min_side まで広げて切る（eBay の下限 500 を守る）
+        k = min_side / max(cw, ch)
+        cw, ch = cw * k, ch * k
+    cx, cy = (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2
+    cw, ch = min(cw, w), min(ch, h)
+    x0 = min(max(0, cx - cw / 2), w - cw); y0 = min(max(0, cy - ch / 2), h - ch)
+    if max(cw, ch) >= 0.95 * max(w, h):
+        return im
+    return im.crop((int(x0), int(y0), int(x0 + cw), int(y0 + ch)))
+
+
 def fix_one(raw, cfg, first=False):
     from PIL import Image, ImageEnhance, ImageOps, ImageStat
     im = Image.open(io.BytesIO(raw)).convert("RGB")
     if first and cfg.get("1枚目を正方形", False):   # 11/22 16:30 オーナー「正方形はやめて！」
         im = square(im, float(cfg.get("品の大きさ", 0.9)))
+    if cfg.get("余白を切る", True):
+        im = trim(im, float(cfg.get("余白を切る線", 0.55)))
     # eBay は長い辺が500ピクセル未満の写真を断る（25002）。小さい写真は 800 まで拡大する
     if max(im.size) < 500:
         k = 800.0 / max(im.size)

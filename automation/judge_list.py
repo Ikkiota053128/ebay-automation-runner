@@ -56,7 +56,7 @@ def photos_of(c):
     for u in c.get("photos") or []:
         u = str(u)
         if "item-shopping.c.yimg.jp/i/" in u:   # Yahoo! の小さい画像 → 600px
-            u = re.sub(r"/i/[a-z]/", "/i/n/", u)
+            u = re.sub(r"/i/[a-z]/", "/i/z/", u)   # 12/19 17:40 オーナー：いちばん大きい 1000×1000（n は 900）
         if u.startswith("https://") and u not in out:
             out.append(u)
     return out[:24]
@@ -282,7 +282,7 @@ def more_photos(c):
         for u in re.findall(r"https://item-shopping\.c\.yimg\.jp/i/[a-z]/([A-Za-z0-9_\-]+)", html):
             if not (u == base or u.startswith(base + "_")):
                 continue
-            uu = "https://item-shopping.c.yimg.jp/i/n/" + u
+            uu = "https://item-shopping.c.yimg.jp/i/z/" + u
             if uu not in ph:
                 ph.append(uu)
         return ph[:24]

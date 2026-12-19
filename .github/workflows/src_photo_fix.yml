@@ -47,6 +47,7 @@ jobs:
         run: |
           mkdir -p data_repo/data/ログ
           rc=0
+          pip install -q pillow > /dev/null 2>&1
           python3 automation/src_photo_fix.py > "data_repo/data/ログ/src_photo_fix.log" 2>&1 || rc=$?
           echo "終わり（コード $rc）。中身はデータ置き場の data/ログ/src_photo_fix.log"
           exit $rc
