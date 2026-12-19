@@ -128,6 +128,7 @@ def sell_cands():
     for k in ["アニメグッズ", "ゲーム", "おもちゃと本"]:
         words = set((load_json(os.path.join(ROOT, "data", k, "売れた検索語.json"), {}) or {}).get("語", []))
         d = load_json(os.path.join(ROOT, "data", "判定", k + "の判定.json"), {}) or {}
+        sold_n = (load_json(os.path.join(ROOT, "data", k, "売れた数.json"), {}) or {}).get("語", {}) or {}
         seen = set()
         for x in (d.get("結果") or [])[::-1]:
             if x.get("結論") != "GO" or x.get("id") in seen:
@@ -139,7 +140,15 @@ def sell_cands():
             if sm and (not sm.ok(w, t) or sm.other_kind(w, t)):
                 continue
             seen.add(x.get("id"))
-            out.append({"種類": k, "url": x.get("url"), "商品名": t, "検索語": w, "仕入値": x.get("仕入値"),
+            # 12/19 12:34 オーナー「最安値かどうか書いて！売れる根拠もすべて表示して」
+            comp = sorted([c for c in (x.get("競合") or []) if isinstance(c, (list, tuple)) and c and isinstance(c[0], (int, float))], key=lambda c: c[0])
+            pr = float(x.get("値段") or 0)
+            rank = 1 + sum(1 for c in comp if c[0] < pr)
+            sn = sold_n.get(w) or {}
+            out.append({"順位": rank, "最安": comp[0][0] if comp else None, "最安か": bool(comp) and pr < comp[0][0],
+                        "競合": [[c[0], (c[1] if len(c) > 1 else "")] for c in comp[:8]],
+                        "売れた根拠": ("Terapeak 30日で%d個売れた（%s に記録）" % (sn["個"], sn.get("日", "?"))) if sn.get("個") else "Terapeak 30日で2個以上売れた（オーナーが送ったスクショ・数は記録なし）",
+                        "種類": k, "url": x.get("url"), "商品名": t, "検索語": w, "仕入値": x.get("仕入値"),
                         "値段": x.get("値段"), "決め方": x.get("値段の決め方"), "利益": x.get("利益"),
                         "利益率": x.get("利益率"), "競合の数": x.get("競合の数"), "時刻": x.get("時刻")})
     out.sort(key=lambda r: -float(r.get("利益") or 0))
