@@ -5,6 +5,7 @@
 2. eBay で検索し、シリーズ・キャラクター・賞・番号が全部タイトルに入っている競合だけを「同じ品」にする（2品未満なら出さない）。
 3. 値段は今の決まりと同じ（judge.quote：最安−$1、届かなければ2番目の＋10%以内で利益の下限の値段・利益5%・1,500円）。
 今はドライラン（data/フィギュア/判定.json の 本番 false）：出品せず、判定の一覧を data/判定/フィギュアの判定.json に書いて Discord に知らせる。"""
+import urllib.parse
 import collections, json, math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, notify, settings, timetable, cur_fx, read_ledger, save_ledger, now,
@@ -276,7 +277,51 @@ def fallback_g(c):
             "prize": pz.group(1) if pz else "", "_must": must, "official": True}
 
 
+VAR_LINE = re.compile(r"super premium|\bspm\b|myth cloth|cloth myth|figuarts zero|pop up parade|extra figure|grandista|\bdxf\b|"
+                      r"world collectable|noodle stopper|frame (arms|music) girl|luminasta|trio-try-it|desktop cute|q ?posket|scale figure", re.I)
+VW_STOP = {"figure", "figures", "japan", "japanese", "new", "used", "complete", "prize", "ichiban", "kuji", "scale", "ver", "version", "edition",
+           "plastic", "model", "kit", "statue", "pvc", "anime", "official", "authentic", "spm", "the", "and", "of", "with", "from", "for",
+           "bandai", "spirits", "banpresto", "sega", "furyu", "taito", "alter", "kotobukiya", "megahouse", "good", "smile", "company",
+           "max", "factory", "kaiyodo", "medicos", "aniplex", "tamashii", "nations"}
+
+
+def browse_both(eb, q, filt, limit=100, category=None):
+    """12/19 16:20 オーナー「全部やって！」（最安値の点検 A）：関連の高い順（100品）に加えて、送り先アメリカの「安い順」（200品）も読んで合わせる。
+    関連の高い順だけだと、安い同じ品が100品の外にあると見落とす（GFG-014631 など）。"""
+    items = eb.browse(q, filt, limit, category) if category else eb.browse(q, filt, limit)
+    try:
+        prm = {"q": q, "filter": filt, "limit": 200, "sort": "price"}
+        if category:
+            prm["category_ids"] = category
+        eb.browse_n += 1
+        _, j = eb.call("GET", "/buy/browse/v1/item_summary/search?" + urllib.parse.urlencode(prm), kind="app",
+                       headers={"X-EBAY-C-MARKETPLACE-ID": "EBAY_US", "X-EBAY-C-ENDUSERCTX": "contextualLocation=country=US,zip=10001"})
+        seen = {it.get("itemId") for it in items}
+        items = items + [it for it in j.get("itemSummaries", []) if it.get("itemId") not in seen]
+    except Exception:
+        pass
+    return items
+
+
+def version_words(g):
+    """名前（name_en）から、作品・キャラクター・ライン・メーカー・決まった言葉を除いた「版の言葉」（God・Innocent・1/8 など）"""
+    base = " ".join(str(g.get(k) or "") for k in ("series", "character", "key_character", "line", "maker")).lower()
+    bw = set(re.findall(r"[a-z0-9]+", base))
+    out = []
+    for w in re.findall(r"\d+/\d+|[a-z][a-z0-9'.\-]*[a-z0-9]|\d+", str(g.get("name_en") or "").lower()):
+        w = w.strip(".'-")
+        if len(w) < 3 and not re.search(r"\d", w):
+            continue
+        if w in VW_STOP or w in bw or w in out:
+            continue
+        out.append(w)
+    return out[:6]
+
+
 def must_ok(t, g):
+    # 12/19 16:20 オーナー「全部やって！」（最安値の点検 B）：「Last One Award Prize」「Ichibankuji」も同じ言葉として読む
+    t = re.sub(r"(?i)\bichibankuji\b", "Ichiban Kuji", t)
+    t = re.sub(r"(?i)\baward\s+prize\b|\baward\b", "Prize", t)
     if g.get("_fb"):   # Gemini なし：英語の言葉が全部タイトルにある品だけ（12/18 20:12）
         if other_item(t, g):
             return False
@@ -336,8 +381,15 @@ def must_ok(t, g):
         return False
     if "ichiban kuji" in ln and not g.get("prize"):
         return False
-    if g.get("line") and not re.search(re.escape(g["line"].lower()).replace(r"\ ", r"[\s.\-]*"), t):
+    generic = bool(re.fullmatch(r"(scale|extra|prize|complete|pvc)?\s*figure", ln.strip()))   # Gemini の広い「ライン」（scale figure など）は求めない
+    if g.get("line") and not generic and not re.search(re.escape(g["line"].lower()).replace(r"\ ", r"[\s.\-]*"), t):
         return False
+    vw = version_words(g)
+    if vw and (generic or VAR_LINE.search(ln)) and not g.get("number") and not g.get("prize"):
+        # 版が多いライン（SPM・聖闘士聖衣神話・Figuarts ZERO・スケールなど）は、名前の版の言葉（God Cloth・Innocent・1/8 など）も合わせる
+        hit = sum(1 for w in vw if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(w), t))
+        if hit < (len(vw) if len(vw) <= 3 else (len(vw) + 1) // 2):
+            return False
     if g.get("key_character") and g["key_character"].lower() not in t:
         return False
     if g.get("prize"):
@@ -468,7 +520,7 @@ def loose_market(eb, g, me, my_ids):
         if len(q) < 6:
             continue
         try:
-            items = eb.browse(q, "buyingOptions:{FIXED_PRICE}")
+            items = browse_both(eb, q, "buyingOptions:{FIXED_PRICE}")
         except Exception:
             continue
         for it in items:
@@ -499,7 +551,7 @@ def loose_market(eb, g, me, my_ids):
 def new_min(eb, g, me, my_ids):
     """12/17 19:48 オーナー「はい」：同じ品の新品のいちばん安い値段（送料込み）。中古はこれより高くしない。見つからなければ None"""
     try:
-        items = eb.browse(loose_q(g), "buyingOptions:{FIXED_PRICE},conditionIds:{1000|1500}")
+        items = browse_both(eb, loose_q(g), "buyingOptions:{FIXED_PRICE},conditionIds:{1000|1500}")
     except Exception:
         return None
     best = None
@@ -853,7 +905,7 @@ def main():
                 if KIND == "game":   # 12/16 11:40：検索の言葉から box・manual・CIB を外す（箱つきの品ばかり返ってくるのを防ぐ）
                     q = re.sub(r"\s+", " ", re.sub(r"\b(box(ed)?|manual|cib|complete|in|with|w/)\b", " ", q, flags=re.I)).strip() or g["query"]
                 try:
-                    items = eb.browse(q, filt)
+                    items = browse_both(eb, q, filt)
                 except EbayError as e:
                     r.update(結論="エラー", 理由=err_text(e)[:200]); res.append(r)
                     if e.status == 429:
