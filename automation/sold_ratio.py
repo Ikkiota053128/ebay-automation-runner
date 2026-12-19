@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json
 
 LINE = 0.5
-FEW = 10  # 日本の出品中がこれ以下なら比にかかわらず足す（12/19 19:36 オーナー「両方やって！」）
+FEW = 20  # 日本の出品中がこれ以下なら比にかかわらず足す（12/19 19:36 オーナー「両方やって！」・19:36「20品ぐらいまでは足して！」）
 eb = Ebay()
 inp = load_json(os.path.join(ROOT, "data", "判定", "売れた比べ_入力.json"), {}) or {}
 out = []
