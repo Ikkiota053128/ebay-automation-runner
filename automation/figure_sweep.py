@@ -140,6 +140,56 @@ YFM = Polite(float(tt.get("Yahoo!フリマの間_秒", 6)), YHOST) if "Yahoo!フ
 # ヤフオクは「定額」（isFixedPrice・入札0・今の値段＝即決の値段）の品だけ。Yahoo!フリマの品（isFleamarketItem）は Yahoo!フリマの道で見るので外す
 from flea_sweep import YAUC
 YAU = Polite(float(tt.get("ヤフオクの間_秒", 6)), YAUC) if "ヤフオク" in SRCS else None
+# 12/19 17:15 オーナー「オフモール・トレファク（おすすめ）・まんだらけ」：アニメ・フィギュアの中古の店も仕入れ先に。
+# トレファクは検索（q=）で売れた言葉を探す。オフモールは検索ページが robots.txt で禁止なので、ホビーのカテゴリの新着を見て売れた言葉に合う品だけ選ぶ。
+from stock_watch import fetch as shop_fetch, judge as shop_judge
+SHOP_GAP = float(tt.get("店の間_秒", 4))
+TF_PFX = "https://ec.treasure-f.com"
+
+
+def tf_list(html):
+    out = []
+    for part in (html or "").split('<li class="pj-search_item">')[1:]:
+        m_id = re.search(r'href="/item/(\d+)"', part)
+        if not m_id or re.search(r"SOLD|売り切れ", part, re.I):
+            continue
+        title = " ".join(re.sub(r"<[^>]+>|\s+", " ", t).strip() for t in re.findall(r'<p class="cm-typo_body_a cm-itemlist_text">([\s\S]*?)</p>', part))
+        price = int((re.search(r"cm-itemlist_price[^>]*>\s*[￥¥]\s*([\d,]+)", part) or [None, "0"])[1].replace(",", "") or 0)
+        if title and price:
+            out.append({"url": TF_PFX + "/item/" + m_id.group(1), "title": title, "price": price})
+    return out
+
+
+def tf_photos(html, iid):
+    ph = []
+    for f in re.findall(r"/images/%s/(?:1500|500|450|340|100)/([^\"'\s]+\.(?:jpe?g|png|webp))" % iid, html or ""):
+        u = TF_PFX + "/images/%s/1500/%s" % (iid, f)
+        if u not in ph:
+            ph.append(u)
+    return ph
+
+
+def ho_list(html):
+    out = []
+    for part in (html or "").split('<div class="itemcolmn_item')[1:]:
+        m_id = re.search(r"netmall\.hardoff\.co\.jp/product/(\d+)/", part)
+        if not m_id or re.search(r"sold|売り切れ|SOLD OUT", part, re.I):
+            continue
+        g = lambda cls: re.sub(r"<[^>]+>|\s+", " ", (re.search(r'class="' + cls + r'"[^>]*>([\s\S]*?)</div>', part) or [None, ""])[1]).strip()
+        name = " ".join(x for x in (g("item-brand-name"), g("item-name")) if x)
+        price = int((re.search(r"item-price-en[^>]*>\s*([\d,]+)", part) or [None, "0"])[1].replace(",", "") or 0)
+        if name and price:
+            out.append({"url": "https://netmall.hardoff.co.jp/product/%s/" % m_id.group(1), "title": name, "price": price})
+    return out
+
+
+def ho_photos(html):
+    ph = []
+    for u in re.findall(r"https://[a-z0-9\-]+\.imageflux\.jp/c!/w=1280,h=1280[^\"'\s)]*?/(\d+/[^\"'\s)/]+\.(?:jpe?g|png|webp))", html or ""):
+        uu = "https://p1-d9ebd2ee.imageflux.jp/c!/w=1280,h=1280,a=0,u=1,q=75/" + u
+        if uu not in ph:
+            ph.append(uu)
+    return ph
 
 
 def yauc_list(html):
@@ -190,6 +240,24 @@ picked = []
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_page(locale="ja-JP", user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+    if "オフモール" in SRCS:
+        try:
+            import sold_match as _sm
+            for cid in tt.get("オフモールのカテゴリ") or ["000100090006", "000100090007"]:
+                code, oh = shop_fetch("https://netmall.hardoff.co.jp/cate/%s/" % cid)
+                time.sleep(SHOP_GAP)
+                if code != 200:
+                    continue
+                out.setdefault("仕入れ先ごと", {}).setdefault("オフモール", 0)
+                out["仕入れ先ごと"]["オフモール"] += 1
+                for it in ho_list(oh):
+                    if it["url"] in st["見た"] or it["price"] < low or NG.search(it["title"]) or kind_bad(it["title"]):
+                        continue
+                    kw = next((w for w in todo if _sm.ok(w, it["title"]) and not _sm.other_kind(w, it["title"])), None)
+                    if kw and not any(it["url"] == x["url"] for x, _ in picked):
+                        picked.append(({"title": it["title"][:200], "price": it["price"], "url": it["url"], "src": "オフモール"}, kw))
+        except Exception as e:
+            out.setdefault("外した", {})["オフモールのエラー"] = str(e)[:80]
     for k, kw in enumerate(todo):
         if time.time() > T_END or len(picked) >= pick_max:
             break
@@ -251,6 +319,17 @@ with sync_playwright() as p:
                     out["仕入れ先ごと"]["ヤフオク"] += 1
             except Exception:
                 pass
+        if "トレファク" in SRCS and time.time() < T_END:
+            try:
+                code, th = shop_fetch(TF_PFX + "/search?q=%s&order=newarrival&number=90&step=1" % urllib.parse.quote(kw))
+                time.sleep(SHOP_GAP)
+                if code == 200:
+                    for it in tf_list(th):
+                        cards.append({"href": it["url"], "name": it["title"], "price": "¥%d" % it["price"], "all": "", "src": "トレファク"})
+                    out.setdefault("仕入れ先ごと", {}).setdefault("トレファク", 0)
+                    out["仕入れ先ごと"]["トレファク"] += 1
+            except Exception:
+                pass
         for c in cards:
             href = re.sub(r"^(https://jp\.mercari\.com/item/m\d+).*$", r"\1", c["href"].split("?")[0])
             if href in st["見た"] or any(href == x["url"] for x, _ in picked) or re.search(r"SOLD|売り切れ", c.get("all") or ""):
@@ -295,6 +374,30 @@ with sync_playwright() as p:
                           "dom": 0 if (it.get("free") or re.search(r"送料無料|送料込み|出品者負担", d["desc"])) else int(tt.get("送料別の国内送料_円", 1000)),
                           "説明": re.sub(r"\s+", " ", d["desc"])[:1500], "src": "ヤフオク", "検索語": kw, "t": time.time()}
                 out["選んだ"].append({"商品名": it["title"][:60], "値段": it["price"], "URL": it["url"], "仕入れ先": "ヤフオク"})
+            except Exception:
+                pass
+            continue
+        if it["src"] in ("トレファク", "オフモール"):   # 店：商品ページで在庫（カート）・この品の写真3枚以上・説明を確かめる
+            try:
+                code, sh = shop_fetch(it["url"])
+                time.sleep(SHOP_GAP)
+                st["見た"][it["url"]] = jst()
+                ok, _why = shop_judge(code, sh)
+                if not ok:
+                    continue
+                if it["src"] == "トレファク":
+                    iid = it["url"].rstrip("/").rsplit("/", 1)[-1]
+                    ph = tf_photos(sh, iid)
+                else:
+                    ph = ho_photos(sh)
+                txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"<script[\s\S]*?</script>|<style[\s\S]*?</style>", " ", sh or "", flags=re.I)))
+                if len(ph) < 3 or NG.search(it["title"]) or kind_bad(it["title"]):
+                    continue
+                pid = re.search(r"/(?:item|product)/(\d+)", it["url"]).group(1)
+                cid = {"goods": "ag:", "game": "gm:", "card": "tc:", "apparel": "ap:", "toy": "ty:"}.get(KIND, "fg:") + ("tf" if it["src"] == "トレファク" else "ho") + pid
+                q[cid] = {"id": cid, "title": it["title"], "price": it["price"], "url": it["url"], "photos": ph[:24],
+                          "dom": int(tt.get("店の国内送料_円", 1000)), "説明": txt[:1500], "src": it["src"], "検索語": kw, "t": time.time()}
+                out["選んだ"].append({"商品名": it["title"][:60], "値段": it["price"], "URL": it["url"], "仕入れ先": it["src"]})
             except Exception:
                 pass
             continue
