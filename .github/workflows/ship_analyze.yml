@@ -40,7 +40,7 @@ jobs:
         run: |
           mkdir -p data_repo/data/ログ
           rc=0
-          python3 automation/ship_analyze.py > "data_repo/data/ログ/ship_analyze.log" 2>&1 || rc=$?
+          for sl in yamaten kiyoshi_378 everyday.gj.shop havanaicejapan ange_rose_japan; do SHIP_SELLER=$sl SHIP_N=40 python3 automation/ship_analyze.py >> "data_repo/data/ログ/ship_analyze.log" 2>&1 || rc=$?; done
           echo "終わり（コード $rc）。中身はデータ置き場の data/ログ/ship_analyze.log"
           exit $rc
       - name: 台帳と記録をデータ置き場に保存
