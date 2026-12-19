@@ -1,6 +1,6 @@
 """売れた数と出品中の数の比べ（読むだけ・12/19 19:18 オーナー「はい」）。
 オーナーが送った Terapeak の売れた品を足す前に、eBay の今の出品（日本のセラー・即決）のうち
-英語の言葉が全部タイトルにある品の数を数え、売れた数 ÷ 出品中 が 0.5 未満の品を「足さない」にする。
+英語の言葉が全部タイトルにある品の数を数え、売れた数 ÷ 出品中 が 0.5 未満の品を「足さない」にする（比べるのは売れた2個の品だけ。3個以上はいつも足す）。
 入力 data/判定/売れた比べ_入力.json {"品":[{"語":日本語, "英語":英語, "売れた":個, "種類":フィギュアなど}]}
 出力 data/判定/売れた比べ.json（語ごとに 出品中・比・足す）。足すのは Claude が出力を見て行う。"""
 import os, re, sys, json, urllib.parse
@@ -31,10 +31,10 @@ for it in inp.get("品", []):
     hit = [x for x in j.get("itemSummaries", []) if all(w in words(x.get("title") or "") for w in ws)]
     n = len(hit)
     ratio = round(sold / n, 2) if n else None
-    ok = (n == 0) or (ratio is not None and ratio >= LINE)
+    ok = sold >= 3 or (n == 0) or (ratio is not None and ratio >= LINE)  # 3個以上はいつも足す（比べるのは2個の品だけ）
     out.append(dict(it, 出品中=n, 比=ratio, 足す=ok,
                     例=[(x.get("price") or {}).get("value") for x in hit[:5]]))
     print(("足す " if ok else "外す ") + f"{it.get('語')} 売れた{sold} 出品中{n} 比{ratio}")
 
-save_json(os.path.join(ROOT, "data", "判定", "売れた比べ.json"), {"時刻": jst().strftime("%Y-%m-%d %H:%M"), "線": LINE, "品": out})
+save_json(os.path.join(ROOT, "data", "判定", "売れた比べ.json"), {"時刻": str(jst())[:16], "線": LINE, "品": out})
 print("終わり", len(out))
