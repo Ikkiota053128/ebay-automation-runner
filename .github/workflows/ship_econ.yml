@@ -13,7 +13,7 @@ on:
         default: "0"
       n:
         description: "件数"
-        default: "20"
+        default: "500"
 permissions:
   contents: write
 concurrency:
