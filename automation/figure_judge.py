@@ -39,9 +39,10 @@ if TRY:
 MODELS = tt.get("モデル") or ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemma-3-27b-it", "gemma-3-12b-it"]
 BATCH = int(tt.get("まとめて聞く_品", 20))
 N = int(os.environ.get("TRY_N") or tt.get("1回の件数", 40))
-BAD_EN = re.compile(r"custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|gk\b|garage kit|resin kit|lot\b|lot of|set of|bundle|"
+# 12/19 20:40（AIのまちがい・25章⑤）：言葉の頭に \b が無く「Kimono Figure」を「no figure」、「Pilot」を「lot」と読んで、安い同じ品を外していた
+BAD_EN = re.compile(r"\b(?:custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|gk\b|garage kit|resin kit|lot\b|lot of|set of|bundle|"
                     r"box only|empty box|stand only|base only|no figure|parts only|broken|damaged|junk|for parts|keychain|acrylic|plush|"
-                    r"poster|card\b|sticker|badge|t-?shirt|book\b|manga\b|dvd|blu-?ray|nsfw|adult|18\+|r18|cast ?off", re.I)
+                    r"poster|card\b|sticker|badge|t-?shirt|book\b|manga\b|dvd|blu-?ray|nsfw|adult|18\+|r18|cast ?off)", re.I)
 
 PROMPT = """You convert Japanese flea-market titles of anime FIGURES into eBay US search keys.
 For each item (### <id>), answer ONE line of JSON only, in the same order, like:
@@ -526,9 +527,10 @@ def loose_q(g):
     return q if len(q) >= 6 else g.get("query", "")
 
 
-_LM_BAD = re.compile(r"custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|garage kit|resin|lot\b|lot of|set of|bundle|\bset\b|"
+# 12/19 20:40（AIのまちがい・25章⑤）：言葉の頭に \b が無く「Kimono Figure」を「no figure」、「Pilot」を「lot」と読んで、安い同じ品を外していた
+_LM_BAD = re.compile(r"\b(?:custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|garage kit|resin|lot\b|lot of|set of|bundle|\bset\b|"
                      r"junk|broken|parts only|for parts|box only|empty box|no figure|acrylic|keychain|key chain|\bcard\b|tcg|union arena|weiss|"
-                     r"badge|sticker|poster|towel|rubber|peg|adapter|socket|wig|cosplay|patch|novel|amiibo|funko|code\b|charm|mascot", re.I)
+                     r"badge|sticker|poster|towel|rubber|peg\b|adapter|socket|wig|cosplay|patch|novels?\b|amiibo|funko|code\b|charms?\b|mascot)", re.I)
 
 
 def loose_market(eb, g, me, my_ids):

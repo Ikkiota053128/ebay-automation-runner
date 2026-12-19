@@ -7,9 +7,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import ROOT, Ebay, EbayError, err_text, jst, load_json, save_json, read_ledger
 
 ME = "ihdj_81"
-BAD = re.compile(r"custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|garage kit|resin|lot\b|lot of|set of|bundle|"
+# 12/19 20:40（AIのまちがい・25章⑤）：言葉の頭に \b が無く「Kimono Figure」を「no figure」、「Pilot」を「lot」と読んで、安い同じ品を外していた
+BAD = re.compile(r"\b(?:custom|bootleg|knock ?off|replica|repaint|fan ?made|unofficial|garage kit|resin|lot\b|lot of|set of|bundle|"
                  r"\bset\b|complete set|\bx ?\d+\b|junk|broken|parts only|for parts|box only|empty box|no figure|"
-                 r"acrylic|keychain|key chain|card\b|badge|sticker|poster|towel|plush|rubber|mini figure", re.I)
+                 r"acrylic|keychain|key chain|card\b|badge|sticker|poster|towel|plush|rubber|mini figure)", re.I)
 rec = load_json(os.path.join(ROOT, "data", "判定", "出品時の記録.json"), {}) or {}
 eng = load_json(os.path.join(ROOT, "data", "フィギュア", "出品の英語.json"), {}) or {}
 split = (load_json(os.path.join(ROOT, "data", "判定", "送料を分ける.json"), {}) or {}).get("品") or {}
